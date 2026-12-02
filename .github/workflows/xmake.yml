@@ -1,0 +1,56 @@
+name: Xmake
+
+on: [push, pull_request]
+
+jobs:
+  core:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: '3.1.2'
+      - run: xmake f -y
+      - run: xmake
+      - name: Compare generated brush settings with the Autotools generator
+        if: runner.os == 'Linux'
+        run: python3 tests/check-brushsettings.py build/.gens/mypaint/linux/*/release/include
+      - run: xmake test
+      - run: xmake install -o stage mypaint
+
+  mingw:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-xmake
+            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-json-c
+      - run: xmake f -y -p mingw --system_deps=y
+      - run: xmake
+      - run: xmake test
+      - run: xmake install -o stage mypaint
+
+  linux-integrations:
+    runs-on: ubuntu-latest
+    env:
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: '3.1.2'
+      - run: sudo apt-get update && sudo apt-get install -y gettext libjson-c-dev libgegl-dev
+      - run: xmake f -y --system_deps=y --gegl=y --i18n=y --openmp=y
+      - run: xmake
+      - run: xmake test
+      - run: xmake install -o stage

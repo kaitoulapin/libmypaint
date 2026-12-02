@@ -19,7 +19,11 @@
 
 #include "mypaint-config.h"
 #include "mypaint-glib-compat.h"
+#ifdef MYPAINT_XMAKE_BUILD
+#include <mypaint-brush-settings-gen.h>
+#else
 #include "mypaint-brush-settings-gen.h"
+#endif
 
 G_BEGIN_DECLS
 

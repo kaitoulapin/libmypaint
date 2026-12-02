@@ -130,6 +130,16 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_SOURCES = $(libmypaint_public_HE
 DISTCLEANFILES = MyPaint-@LIBMYPAINT_API_PLATFORM_VERSION@.gir.files
 
 EXTRA_DIST = \
+	xmake.lua \
+	xmake/abi.lua \
+	xmake/brushsettings.lua \
+	xmake/config.h.xmake \
+	xmake/generate_brush_settings.lua \
+	xmake/i18n.lua \
+	xmake/install.lua \
+	gegl/xmake.lua \
+	tests/xmake.lua \
+	tests/check-brushsettings.py \
 	brushsettings.json				\
 	brushsettings-gen.h				\
 	mypaint-brush-settings-gen.h	\

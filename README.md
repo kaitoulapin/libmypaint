@@ -9,7 +9,74 @@ programs use it too.
 
 License: ISC, see [COPYING](./COPYING) for details.
 
-## Dependencies
+## Build with xmake
+
+Use xmake 3.1.2 or newer and a C99 toolchain from a Git checkout or a source
+archive containing `xmake.lua`. The default configuration builds the shared brush
+engine. On the first build, xmake fetches json-c 0.18 and its build tools into
+its package cache. The brush settings and
+public enums come from `brushsettings.json` using xmake's built-in Lua and JSON
+support. Generated headers and intermediate files live in the build directory.
+
+```sh
+xmake f -y
+xmake
+xmake test
+xmake install -o ./build/stage
+```
+
+For a native build with an existing json-c development package (0.11 or later)
+and pkg-config, use the following commands. The core can build offline with an empty
+xmake cache in this configuration. Use `PKG_CONFIG_PATH` for a custom package prefix.
+
+```sh
+xmake f -c --system_deps=y
+xmake
+```
+
+| Configuration | Effect |
+| --- | --- |
+| `--kind=static` | Build a static library. The default is shared. |
+| `-m debug` | Build with debug symbols and enable assertions in the library. |
+| `--glib=y` | Build GObject boxed types. Uses shared GLib from xrepo, or the installed `gobject-2.0` package with `--system_deps=y`. |
+| `--gegl=y` | Build the separate GEGL adapter and its test. Requires native `gegl-0.4` and `gobject-2.0` development packages from the same installation. Also enables GLib in the core. |
+| `--i18n=y` | Compile the translations in `po/LINGUAS` using the build host's `msgfmt`. Uses the target gettext runtime and installs catalogs under `share/locale`. |
+| `--openmp=y` | Use xrepo's OpenMP recipe to select the compiler flags and runtime. |
+
+Pass these options to `xmake f`. OpenMP and the standalone gettext runtime on
+non-Linux targets use xrepo recipes and may need an initial download. For cross
+builds, select the target platform, architecture and toolchain, and let xmake
+build json-c for that target. This example uses an installed MinGW-w64 toolchain.
+
+```sh
+xmake f -c -p mingw -a x86_64 --mingw=/path/to/toolchain -y
+xmake
+```
+
+Run the test binaries on the target OS. Windows CI uses MinGW-w64, which supports
+the C99 variable-length arrays in the tests. The pkg-config mode uses native packages.
+For a downstream C project, add the staged `lib/pkgconfig` directory to
+`PKG_CONFIG_PATH` and use `pkg-config --cflags --libs libmypaint-2.0`
+(or `libmypaint-gegl-2.0` for the adapter). For a static build, also expose
+the target's `json-c.pc` and use `pkg-config --static --libs libmypaint-2.0`.
+
+### Migration status
+
+The xmake targets cover the libraries, public headers, translations, pkg-config
+metadata and native tests. Autotools still builds the GObject Introspection
+bindings, API documentation and release tarballs. Use `./autogen.sh`,
+`./configure --enable-introspection` and `make` on a native host that has the
+scanner and GLib development files. Add `--enable-gegl` to generate the GEGL
+bindings as well. The scanner builds and runs a target helper, which requires an
+explicit runner and target libraries in a cross build. Documentation uses
+`--enable-docs`, and release packaging uses `make distcheck`.
+
+During the transition, changes to the brush settings schema must work with
+both generators. CI compares their public enums, setting and input tables,
+and translation references. When changing the library version or ABI, update
+the xmake declarations alongside `configure.ac`.
+
+## Autotools dependencies
 
 * All configurations and builds:
   - [json-c](https://github.com/json-c/json-c/wiki) (>= 0.11)
@@ -70,7 +137,7 @@ Package manager:
 
     # zypper install libmypaint0
 
-## Build and install
+## Build and install with Autotools
 
 MyPaint and libmypaint benefit dramatically from autovectorization and other compiler optimizations.
 You may want to set your CFLAGS before compiling (for gcc):

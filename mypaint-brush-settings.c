@@ -14,7 +14,7 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
-#include "config.h"
+#include <config.h>
 
 #include "mypaint-brush-settings.h"
 
@@ -33,7 +33,7 @@
 
 #include <float.h>
 
-#include "brushsettings-gen.h"
+#include <brushsettings-gen.h>
 
 const MyPaintBrushSettingInfo *
 mypaint_brush_setting_info(MyPaintBrushSetting id)
