@@ -5,6 +5,12 @@ set_languages("c99")
 set_config("kind", "shared")
 add_rules("mode.debug", "mode.release")
 
+option("rust_target")
+    set_default("auto")
+    set_showmenu(true)
+    set_description("Override the Rust target triple for the selected C toolchain")
+option_end()
+
 option("system_deps")
     set_default(false)
     set_showmenu(true)
@@ -65,15 +71,15 @@ if has_config("i18n") and not is_plat("linux") then
     add_requires("libintl")
 end
 
-includes("xmake/abi.lua", "xmake/brushsettings.lua", "xmake/install.lua", "xmake/i18n.lua")
+includes("xmake/abi.lua", "xmake/brushsettings.lua", "xmake/install.lua", "xmake/i18n.lua", "xmake/rust.lua")
 
 target("mypaint")
     set_kind("$(kind)")
     set_basename("mypaint-2.0")
-    add_rules("mypaint.abi", "mypaint.brushsettings", "mypaint.install")
+    add_rules("mypaint.abi", "mypaint.brushsettings", "mypaint.install", "mypaint.rust-rng")
     add_packages("json-c", {public = is_kind("static")})
     add_files("brushmodes.c", "fifo.c", "helpers.c", "operationqueue.c",
-              "rng-double.c", "tilemap.c", "mypaint.c", "mypaint-brush.c",
+              "tilemap.c", "mypaint.c", "mypaint-brush.c",
               "mypaint-brush-settings.c", "mypaint-fixed-tiled-surface.c",
               "mypaint-mapping.c", "mypaint-matrix.c", "mypaint-rectangle.c",
               "mypaint-surface.c", "mypaint-symmetry.c", "mypaint-tiled-surface.c")

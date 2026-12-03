@@ -11,9 +11,9 @@ License: ISC, see [COPYING](./COPYING) for details.
 
 ## Build with xmake
 
-Use xmake 3.1.2 or newer and a C99 toolchain from a Git checkout or a source
-archive containing `xmake.lua`. The default configuration builds the shared brush
-engine. On the first build, xmake fetches json-c 0.18 and its build tools into
+To build from a Git checkout or source archive, install xmake 3.1.2 or newer,
+a C99 toolchain and Rust 1.88 or newer. The default configuration builds the
+shared brush engine. On the first build, xmake fetches json-c 0.18 and its build tools into
 its package cache. The brush settings and
 public enums come from `brushsettings.json` using xmake's built-in Lua and JSON
 support. Generated headers and intermediate files live in the build directory.
@@ -49,6 +49,7 @@ builds, select the target platform, architecture and toolchain, and let xmake
 build json-c for that target. This example uses an installed MinGW-w64 toolchain.
 
 ```sh
+rustup target add x86_64-pc-windows-gnu
 xmake f -c -p mingw -a x86_64 --mingw=/path/to/toolchain -y
 xmake
 ```
@@ -59,6 +60,20 @@ For a downstream C project, add the staged `lib/pkgconfig` directory to
 `PKG_CONFIG_PATH` and use `pkg-config --cflags --libs libmypaint-2.0`
 (or `libmypaint-gegl-2.0` for the adapter). For a static build, also expose
 the target's `json-c.pc` and use `pkg-config --static --libs libmypaint-2.0`.
+
+### Brush RNG
+
+The C brush engine calls the Rust RNG through the existing `rng_double_*` C
+interface. Both build systems compile the vendored module with `rustc` for the
+C target and include the resulting object in the library. Cargo and network
+access are unnecessary for this step. Consumers link libmypaint normally.
+For a custom C toolchain or sysroot, install the corresponding Rust target and
+pass its triple to `xmake f --rust_target=<triple>` or
+`./configure --host=<host> RUST_TARGET=<triple>`.
+
+The implementation comes from the `codex/libmypaint-rng` branch of
+`kaitoulapin/knuth_rng`, revision [624ebd2](https://github.com/kaitoulapin/knuth_rng/commit/624ebd28a70614159acaf18e8ab04ec1944568e6).
+Its public-domain dedication is in [rust/LICENSE](rust/LICENSE).
 
 ### Migration status
 
@@ -80,7 +95,7 @@ the xmake declarations alongside `configure.ac`.
 
 * All configurations and builds:
   - [json-c](https://github.com/json-c/json-c/wiki) (>= 0.11)
-  - C compiler, `make` etc.
+  - C compiler, `make` and Rust 1.88 or newer for the target architecture.
 * Most configurations (all except `--disable-introspection --without-glib`):
   - [GObject-Introspection](https://live.gnome.org/GObjectIntrospection)
   - [GLib](https://wiki.gnome.org/Projects/GLib)

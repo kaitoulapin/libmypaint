@@ -19,6 +19,7 @@ void rng_double_free(RngDouble *self);
 
 void rng_double_set_seed(RngDouble *self, long seed);
 double rng_double_next(RngDouble* self);
+/* Fill n doubles (n >= 10). Buffered scalar values remain available to next. */
 void rng_double_get_array(RngDouble *self, double aa[], int n);
 
 G_END_DECLS

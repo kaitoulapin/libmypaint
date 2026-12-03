@@ -21,6 +21,7 @@ jobs:
                       extraDeps: "libgegl-dev"
         steps:
             - uses: actions/checkout@v4
+            - run: rustup default 1.88.0
             - name: "Install dependencies"
               run: |
                 sudo apt-get update
