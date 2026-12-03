@@ -1,13 +1,11 @@
-/* Include this file in your project
- * if you don't want to build libmypaint as a separate library
- * Note that still need to do -I./path/to/libmypaint/sources
- * for the includes here to succeed. */
+/* To embed the brush engine, add the libmypaint sources to the include path
+ * and link the Rust RNG object (rng-ffi.rs.o from xmake or rng-ffi.o from
+ * Autotools) alongside the translation unit that includes this file. */
 
 #include "helpers.c"
 #include "brushmodes.c"
 #include "fifo.c"
 #include "operationqueue.c"
-#include "rng-double.c"
 #include "write_ppm.c"
 #include "tilemap.c"
 

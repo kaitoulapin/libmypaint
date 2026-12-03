@@ -10,11 +10,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - run: rustup default 1.88.0
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: '3.1.2'
       - run: xmake f -y
       - run: xmake
+      - name: Run the Rust RNG unit tests
+        run: rustc --edition=2024 --test -O rust/rng-ffi.rs -o build/test-rust-rng && build/test-rust-rng
       - name: Compare generated brush settings with the Autotools generator
         if: runner.os == 'Linux'
         run: python3 tests/check-brushsettings.py build/.gens/mypaint/linux/*/release/include
@@ -35,6 +38,7 @@ jobs:
           install: >-
             git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-xmake
             mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-json-c
+            mingw-w64-ucrt-x86_64-rust
       - run: xmake f -y -p mingw --system_deps=y
       - run: xmake
       - run: xmake test
@@ -46,6 +50,7 @@ jobs:
       OMP_NUM_THREADS: '2'
     steps:
       - uses: actions/checkout@v4
+      - run: rustup default 1.88.0
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: '3.1.2'

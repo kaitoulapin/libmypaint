@@ -5,6 +5,20 @@ set -e
 
 PKG_PREFIX="mingw-w64-$MSYS2_ARCH"
 
+# The two MinGW jobs use the same host compiler and different target libraries.
+export PATH="$(cygpath -u "$USERPROFILE")/.cargo/bin:$PATH"
+export RUSTUP_TOOLCHAIN=1.88.0-x86_64-pc-windows-gnu
+export RUST_TARGET="$MSYS2_ARCH-pc-windows-gnu"
+if ! command -v rustup >/dev/null; then
+    installer_dir=$(mktemp -d)
+    curl -fsSL https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-gnu/rustup-init.exe \
+        -o "$installer_dir/rustup-init.exe"
+    "$installer_dir/rustup-init.exe" -y --no-modify-path --default-toolchain none
+    rm -f "$installer_dir/rustup-init.exe"
+    rmdir "$installer_dir"
+fi
+rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$RUST_TARGET"
+
 # Install dependencies
 echo "Prefix: $PKG_PREF"
 pacman --noconfirm -S --needed \

@@ -118,6 +118,21 @@ esac
 AM_CONDITIONAL(PLATFORM_WIN32, test "$platform_win32" = "yes")
 AM_CONDITIONAL(PLATFORM_OSX, test "x$platform_osx" = xyes)
 
+## Rust compiler for the brush RNG ##
+AC_ARG_VAR([RUSTC], [Rust compiler (1.88 or later)])
+AC_ARG_VAR([RUST_TARGET], [Rust target triple matching the C compiler])
+AC_ARG_VAR([RUSTFLAGS], [additional flags for the Rust compiler])
+AC_PATH_PROG([RUSTC], [rustc])
+AS_IF([test -z "$RUSTC"], [AC_MSG_ERROR([rustc 1.88 or later is required to build the brush RNG])])
+
+AS_IF([test -z "$RUST_TARGET"], [
+  AS_CASE([$host_os],
+    [mingw*], [RUST_TARGET="$host_cpu-pc-windows-gnu"],
+    [AS_IF([test "$build" != "$host" || test "$cross_compiling" = yes],
+      [AC_MSG_ERROR([set RUST_TARGET to the Rust target triple for --host=$host])])
+     RUST_TARGET=`"$RUSTC" -vV | sed -n 's/^host: //p'`])
+])
+
 # Define strdup() in string.h under glibc >= 2.10 (POSIX.1-2008)
 CFLAGS="-D_POSIX_C_SOURCE=200809L $CFLAGS"
 
@@ -138,6 +153,29 @@ else
   CCFLAGS='-O3 $CCFLAGS'
   LINKFLAGS='-O3 $LINKFLAGS'
 fi
+
+RNG_RUSTFLAGS="--edition=2024 --crate-type=staticlib --crate-name mypaint_rng -Cpanic=abort -Clto=fat -Ccodegen-units=1 -Crelocation-model=pic"
+AS_IF([test "x$enable_debug" = xyes],
+  [RNG_RUSTFLAGS="$RNG_RUSTFLAGS -Copt-level=2 -Cdebug-assertions=yes -Cdebuginfo=2"],
+  [RNG_RUSTFLAGS="$RNG_RUSTFLAGS -Copt-level=3"])
+AC_SUBST([RNG_RUSTFLAGS])
+
+# Compile and link with the actual toolchains, without running target code.
+AC_MSG_CHECKING([whether rustc can build the RNG for $RUST_TARGET])
+AS_IF(["$RUSTC" $RUSTFLAGS $RNG_RUSTFLAGS --target "$RUST_TARGET" \
+       --emit=obj=conftest-rng.$ac_objext --emit=link=conftest-rng.a \
+       "$srcdir/rust/rng-ffi.rs" >&AS_MESSAGE_LOG_FD 2>&1], [], [
+  AC_MSG_FAILURE([the RNG requires Rust 1.88 or later and the target libraries for $RUST_TARGET])
+])
+save_LIBS=$LIBS
+LIBS="conftest-rng.$ac_objext $LIBS"
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[extern void *rng_double_new(long);
+                                  extern void rng_double_free(void *);]],
+                                [[rng_double_free(rng_double_new(0));]])],
+  [AC_MSG_RESULT([yes])],
+  [AC_MSG_FAILURE([the Rust RNG object does not link with the C compiler; check CC and RUST_TARGET])])
+LIBS=$save_LIBS
+rm -f conftest-rng.$ac_objext conftest-rng.a
 
 ## Profiling ##
 AC_MSG_CHECKING([whether to turn on profiling])
