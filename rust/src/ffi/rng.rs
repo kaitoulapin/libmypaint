@@ -61,15 +61,11 @@ pub unsafe extern "C" fn rng_double_get_array(rng: *mut BrushRng, out: *mut f64,
     if n < 10 || n as usize > isize::MAX as usize / mem::size_of::<f64>() {
         return;
     }
-    let n = n as usize;
     unsafe {
+        let output = slice::from_raw_parts_mut(out.cast::<mem::MaybeUninit<f64>>(), n as usize);
         #[cfg(feature = "legacy-rng")]
-        {
-            // Establish valid f64s before borrowing the buffer as a slice of them.
-            out.write_bytes(0, n);
-            (*rng).get_array(slice::from_raw_parts_mut(out, n));
-        }
+        (*rng).get_array_uninit(output);
         #[cfg(not(feature = "legacy-rng"))]
-        (*rng).get_array(slice::from_raw_parts_mut(out.cast::<mem::MaybeUninit<f64>>(), n));
+        (*rng).get_array(output);
     }
 }

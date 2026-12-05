@@ -36,6 +36,10 @@
 
 #include <json.h>
 
+// Internal Rust entry point for evaluating all settings against one input vector.
+void mypaint_mapping_calculate_many(MyPaintMapping *const *mappings, float *values,
+                                   size_t count, const float *inputs);
+
 #ifdef _MSC_VER
 #if _MSC_VER < 1700     // Visual Studio 2012 and later has isfinite and roundf
   #include <float.h>
@@ -815,9 +819,8 @@ void print_inputs(MyPaintBrush *self, float* inputs)
         print_inputs(self, inputs);
     }
 
-    for (int i = 0; i < MYPAINT_BRUSH_SETTINGS_COUNT; i++) {
-      self->settings_value[i] = mypaint_mapping_calculate(self->settings[i], (inputs));
-    }
+    mypaint_mapping_calculate_many(self->settings, self->settings_value,
+                                   MYPAINT_BRUSH_SETTINGS_COUNT, inputs);
 
     STATE(self, DABS_PER_BASIC_RADIUS) = SETTING(self, DABS_PER_BASIC_RADIUS);
     STATE(self, DABS_PER_ACTUAL_RADIUS) = SETTING(self, DABS_PER_ACTUAL_RADIUS);

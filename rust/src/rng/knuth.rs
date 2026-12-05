@@ -5,10 +5,14 @@
 //! From kaitoulapin/knuth_rng revision 624ebd28a70614159acaf18e8ab04ec1944568e6.
 //! See `LICENSE-UNLICENSE` in the Rust package for the original license text.
 
+use core::mem::MaybeUninit;
+
 const KK: usize = 10;
 const LL: usize = 7;
 const TT: usize = 7;
 const QUALITY: usize = 19;
+// An even block lets the compiler work on pairs of doubles.
+const BLOCK: usize = LL - 1;
 const SEED_MASK: u64 = (1 << 30) - 1;
 const MODULUS: u64 = 1 << 52;
 const MASK: u64 = MODULUS - 1;
@@ -18,21 +22,22 @@ fn add_units(x: u64, y: u64) -> u64 {
     (x + y) & MASK
 }
 
-fn encode(value: u64) -> f64 {
-    f64::from_bits(ONE_BITS | value)
+#[inline]
+fn decode(value: u64) -> f64 {
+    f64::from_bits(value) - 1.0
 }
 
-fn fill_sums(output: &mut [f64], long: &[f64], short: &[f64]) {
-    for ((value, &x), &y) in output.iter_mut().zip(long).zip(short) {
-        // Masking the sum drops the shared exponent bits and the fractional carry.
-        *value = encode(add_units(x.to_bits(), y.to_bits()));
-    }
+#[inline]
+fn add_fractions(x: f64, y: f64) -> f64 {
+    // Multiples of 2^-52 add exactly throughout [0, 2).
+    let sum = x + y;
+    if sum >= 1.0 { sum - 1.0 } else { sum }
 }
 
 /// libmypaint's `rng-double.c` generator, with independent state per instance.
 pub struct KnuthRng {
-    // The 52-bit numerator occupies the mantissa of a double in [1, 2).
-    state: [f64; KK],
+    // The mantissa of each encoded double holds the 52-bit numerator.
+    state: [u64; KK],
     buffer: [f64; KK],
     next: usize,
 }
@@ -40,7 +45,7 @@ pub struct KnuthRng {
 impl KnuthRng {
     pub fn new(seed: i64) -> Self {
         let mut rng = Self {
-            state: [1.0; KK],
+            state: [ONE_BITS; KK],
             buffer: [0.0; KK],
             next: KK,
         };
@@ -91,66 +96,126 @@ impl KnuthRng {
             .iter_mut()
             .zip(coefficients[LL..KK].iter().chain(&coefficients[..LL]))
         {
-            *dst = encode(value);
+            *dst = ONE_BITS | value;
         }
-        let mut warmup = [1.0; 2 * KK - 1];
         for _ in 0..10 {
-            Self::generate(&mut self.state, &mut warmup);
+            Self::advance_cycle(&mut self.state);
         }
         self.next = KK;
     }
 
-    fn generate(state: &mut [f64; KK], mut window: &mut [f64]) {
-        window[..KK].copy_from_slice(state);
-        // Each block's short-lag reads map to the preceding block's writes.
-        while let Some(block) = window.first_chunk_mut::<{ KK + LL }>() {
-            let (history, output) = block.split_at_mut(KK);
-            fill_sums(output, history, &history[KK - LL..]);
-            window = &mut window[LL..];
-        }
-        let (history, output) = window.split_at_mut(KK);
-        fill_sums(output, history, &history[KK - LL..]);
+    #[inline]
+    fn advance<const N: usize>(state: &mut [f64; KK]) {
+        // The first LL new values depend only on the current window.
+        let next: [f64; N] =
+            core::array::from_fn(|i| add_fractions(state[i], state[i + (KK - LL)]));
+        state.copy_within(N.., 0);
+        state[KK - N..].copy_from_slice(&next);
+    }
 
-        let tail = &window[window.len() - KK..];
-        let (first, rest) = state.split_at_mut(LL);
-        fill_sums(first, tail, &tail[KK - LL..]);
-        fill_sums(rest, &tail[LL..], first);
+    fn advance_cycle(state: &mut [u64; KK]) {
+        Self::advance_units::<LL>(state);
+        Self::advance_units::<LL>(state);
+        Self::advance_units::<{ QUALITY - 2 * LL }>(state);
     }
 
     /// Generates a contiguous block of at least 10 fractions, keeping any pending
     /// scalar values available to subsequent `next_f64` and `fill` calls.
     pub fn get_array(&mut self, output: &mut [f64]) {
-        assert!(output.len() >= KK);
-        Self::generate(&mut self.state, output);
-        for value in output {
-            *value -= 1.0;
-        }
+        self.generate(output, core::convert::identity);
     }
 
-    fn cycle(state: &mut [f64; KK], output: &mut [f64; KK]) {
-        let mut block = [1.0; QUALITY];
-        Self::generate(state, &mut block);
-        // libmypaint advances by QUALITY and exposes only the first KK values.
-        for (value, &encoded) in output.iter_mut().zip(&block[..KK]) {
-            *value = encoded - 1.0;
+    pub(crate) fn get_array_uninit(&mut self, output: &mut [MaybeUninit<f64>]) {
+        self.generate(output, MaybeUninit::new);
+    }
+
+    #[inline(never)]
+    fn generate_short<const N: usize, T>(&mut self, output: &mut [T; N], store: impl Fn(f64) -> T) {
+        let mut units = self.state;
+        for (dst, &value) in output[..KK].iter_mut().zip(&units) {
+            *dst = store(decode(value));
         }
+        Self::advance_units::<LL>(&mut units);
+        Self::advance_units::<{ KK - LL }>(&mut units);
+        if N == QUALITY {
+            for (dst, &value) in output[KK..].iter_mut().zip(&units) {
+                *dst = store(decode(value));
+            }
+            Self::advance_units::<LL>(&mut units);
+            Self::advance_units::<{ QUALITY - KK - LL }>(&mut units);
+        }
+        self.state = units;
+    }
+
+    #[inline]
+    fn advance_units<const N: usize>(state: &mut [u64; KK]) {
+        let next: [u64; N] =
+            core::array::from_fn(|i| ONE_BITS | add_units(state[i], state[i + (KK - LL)]));
+        state.copy_within(N.., 0);
+        state[KK - N..].copy_from_slice(&next);
+    }
+
+    fn generate<T>(&mut self, output: &mut [T], store: impl Fn(f64) -> T) {
+        assert!(output.len() >= KK);
+        if let Ok(output) = <&mut [T; KK]>::try_from(&mut *output) {
+            return self.generate_short(output, store);
+        }
+        if let Ok(output) = <&mut [T; QUALITY]>::try_from(&mut *output) {
+            return self.generate_short(output, store);
+        }
+        // Convert only the rolling window so bulk output needs no second pass.
+        let mut window = self.state.map(decode);
+        Self::generate_bulk(&mut window, output, store);
+        self.state = window.map(|value| (value + 1.0).to_bits());
+    }
+
+    #[inline(never)]
+    fn generate_bulk<T>(window: &mut [f64; KK], output: &mut [T], store: impl Fn(f64) -> T) {
+        let mut state = *window;
+        let (blocks, tail) = output.as_chunks_mut::<BLOCK>();
+        for block in blocks {
+            for (dst, &value) in block.iter_mut().zip(&state) {
+                *dst = store(value);
+            }
+            Self::advance::<BLOCK>(&mut state);
+        }
+        for (dst, &value) in tail.iter_mut().zip(&state) {
+            *dst = store(value);
+        }
+        match tail.len() {
+            0 => {}
+            1 => Self::advance::<1>(&mut state),
+            2 => Self::advance::<2>(&mut state),
+            3 => Self::advance::<3>(&mut state),
+            4 => Self::advance::<4>(&mut state),
+            _ => Self::advance::<5>(&mut state),
+        }
+        *window = state;
+    }
+
+    fn cycle(state: &mut [u64; KK], output: &mut [f64; KK]) {
+        // libmypaint advances by QUALITY and exposes only the first KK values.
+        *output = state.map(decode);
+        Self::advance_cycle(state);
     }
 
     // The original library also exported an entry point that forces a refill.
+    #[inline(never)]
     pub(crate) fn next_cycle(&mut self) -> f64 {
-        self.next = KK;
-        self.next_f64()
+        let first = decode(self.state[0]);
+        Self::cycle(&mut self.state, &mut self.buffer);
+        self.next = 1;
+        first
     }
 
     #[inline]
     pub fn next_f64(&mut self) -> f64 {
-        if self.next == KK {
-            Self::cycle(&mut self.state, &mut self.buffer);
-            self.next = 0;
+        if let Some(&value) = self.buffer.get(self.next) {
+            self.next += 1;
+            value
+        } else {
+            self.next_cycle()
         }
-        let value = self.buffer[self.next];
-        self.next += 1;
-        value
     }
 
     /// Fills a slice with the sequence produced by repeated `next_f64` calls.
@@ -176,7 +241,7 @@ impl KnuthRng {
 
 #[cfg(test)]
 mod tests {
-    use super::{KK, QUALITY, KnuthRng};
+    use super::{KK, KnuthRng, QUALITY};
 
     #[test]
     fn matches_libmypaint_bulk_smoke_values() {

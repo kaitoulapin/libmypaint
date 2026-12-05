@@ -99,3 +99,29 @@ pub unsafe extern "C" fn mypaint_mapping_calculate(
     }
     result
 }
+
+/// `mappings` and `values` must describe disjoint buffers of `count` entries.
+/// Each mapping and its active inputs must obey `mypaint_mapping_calculate`'s
+/// requirements. The values buffer may be uninitialized.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_mapping_calculate_many(
+    mappings: *const *const MyPaintMapping,
+    values: *mut MaybeUninit<f32>,
+    count: usize,
+    data: *const f32,
+) {
+    if count == 0 {
+        return;
+    }
+    let mappings = unsafe { slice::from_raw_parts(mappings, count) };
+    let values = unsafe { slice::from_raw_parts_mut(values, count) };
+    for (&ptr, value) in mappings.iter().zip(values) {
+        let mapping = unsafe { &*ptr };
+        let setting = if mapping.inputs_used == 0 {
+            mapping.base_value
+        } else {
+            unsafe { mypaint_mapping_calculate(ptr, data) }
+        };
+        value.write(setting);
+    }
+}

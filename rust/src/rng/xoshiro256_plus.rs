@@ -88,12 +88,12 @@ impl BufferedXoshiro256Plus {
 
     #[inline]
     pub fn next_f64(&mut self) -> f64 {
-        if self.next == SCALAR_BATCH {
-            return self.next_cycle();
+        if let Some(&value) = self.pending.get(self.next) {
+            self.next += 1;
+            value
+        } else {
+            self.next_cycle()
         }
-        let value = self.pending[self.next];
-        self.next += 1;
-        value
     }
 
     pub fn next_cycle(&mut self) -> f64 {
