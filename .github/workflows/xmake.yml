@@ -10,7 +10,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: rustup default 1.88.0
+      - run: rustup toolchain install --no-self-update
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: '3.1.2'
@@ -31,6 +31,9 @@ jobs:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
+      - name: Install the pinned Rust toolchain and MinGW target
+        shell: pwsh
+        run: rustup toolchain install --no-self-update --target x86_64-pc-windows-gnu
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -38,11 +41,14 @@ jobs:
           install: >-
             git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-xmake
             mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-json-c
-            mingw-w64-ucrt-x86_64-rust
-      - run: xmake f -y -p mingw --system_deps=y
-      - run: xmake
-      - run: xmake test
-      - run: xmake install -o stage mypaint
+      - name: Build and test with MinGW
+        run: |
+          set -e
+          export PATH="$(cygpath -u "$USERPROFILE")/.cargo/bin:$PATH"
+          xmake f -y -p mingw --system_deps=y
+          xmake
+          xmake test
+          xmake install -o stage mypaint
 
   linux-integrations:
     runs-on: ubuntu-latest
@@ -50,7 +56,7 @@ jobs:
       OMP_NUM_THREADS: '2'
     steps:
       - uses: actions/checkout@v4
-      - run: rustup default 1.88.0
+      - run: rustup toolchain install --no-self-update
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: '3.1.2'

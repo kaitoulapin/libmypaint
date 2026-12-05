@@ -119,14 +119,14 @@ AM_CONDITIONAL(PLATFORM_WIN32, test "$platform_win32" = "yes")
 AM_CONDITIONAL(PLATFORM_OSX, test "x$platform_osx" = xyes)
 
 ## Rust tools for libmypaint's Cargo package ##
-AC_ARG_VAR([CARGO], [Cargo executable (1.88 or later)])
-AC_ARG_VAR([RUSTC], [Rust compiler (1.88 or later)])
+AC_ARG_VAR([CARGO], [Cargo executable from Rust 1.100.1 or later])
+AC_ARG_VAR([RUSTC], [Rust compiler (1.100.1 or later)])
 AC_ARG_VAR([RUST_TARGET], [Rust target triple matching the C compiler])
 AC_ARG_VAR([RUSTFLAGS], [additional flags for the Rust compiler])
 AC_PATH_PROG([CARGO], [cargo])
 AC_PATH_PROG([RUSTC], [rustc])
 AS_IF([test -z "$CARGO" || test -z "$RUSTC"],
-      [AC_MSG_ERROR([Cargo and rustc 1.88 or later are required to build libmypaint-rust])])
+      [AC_MSG_ERROR([Cargo and rustc from Rust 1.100.1 or later are required to build libmypaint-rust])])
 
 AS_IF([test -z "$RUST_TARGET"], [
   AS_CASE([$host_os],
@@ -158,22 +158,23 @@ else
 fi
 
 AS_IF([test "x$enable_debug" = xyes],
-  [RUST_PROFILE=dev; RUST_PROFILE_DIR=debug],
-  [RUST_PROFILE=release; RUST_PROFILE_DIR=release])
+  [RUST_PROFILE=dev],
+  [RUST_PROFILE=release])
 AC_SUBST([RUST_PROFILE])
-AC_SUBST([RUST_PROFILE_DIR])
 
 # Compile and link with the actual toolchains, without running target code.
 AC_MSG_CHECKING([whether Cargo can build libmypaint-rust for $RUST_TARGET])
 rm -rf conftest-rust
-AS_IF([RUSTC="$RUSTC" "$CARGO" rustc --manifest-path "$srcdir/rust/Cargo.toml" --locked --offline \
+AS_IF([RUSTC="$RUSTC" CARGO_BUILD_BUILD_DIR=conftest-rust \
+       "$CARGO" rustc --manifest-path "$srcdir/rust/Cargo.toml" --locked --offline \
        --target-dir conftest-rust --target "$RUST_TARGET" --profile "$RUST_PROFILE" --lib \
-       -- -Crelocation-model=pic --emit=obj >&AS_MESSAGE_LOG_FD 2>&1 &&
-       mv "conftest-rust/$RUST_TARGET/$RUST_PROFILE_DIR/deps"/libmypaint_rust-*.o conftest-rust.$ac_objext], [], [
-  AC_MSG_FAILURE([libmypaint-rust requires Cargo 1.88 or later and the Rust target libraries for $RUST_TARGET])
+       -- -Crelocation-model=pic --emit=obj >&AS_MESSAGE_LOG_FD 2>&1], [], [
+  AC_MSG_FAILURE([libmypaint-rust requires Rust 1.100.1 or later with Cargo and the target libraries for $RUST_TARGET])
 ])
+rust_object=`find conftest-rust -type f -name 'libmypaint_rust-*.o'`
+AS_IF([test -f "$rust_object"], [], [AC_MSG_FAILURE([expected one libmypaint-rust object from Cargo])])
 save_LIBS=$LIBS
-LIBS="conftest-rust.$ac_objext $LIBS"
+LIBS="$rust_object $LIBS"
 AC_LINK_IFELSE([AC_LANG_PROGRAM([[extern void *rng_double_new(long);
                                   extern void rng_double_free(void *);]],
                                 [[rng_double_free(rng_double_new(0));]])],
@@ -181,7 +182,6 @@ AC_LINK_IFELSE([AC_LANG_PROGRAM([[extern void *rng_double_new(long);
   [AC_MSG_FAILURE([the Rust object does not link with the C compiler; check CC and RUST_TARGET])])
 LIBS=$save_LIBS
 rm -rf conftest-rust
-rm -f conftest-rust.$ac_objext
 
 ## Profiling ##
 AC_MSG_CHECKING([whether to turn on profiling])

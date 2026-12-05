@@ -16,7 +16,6 @@ rule("mypaint.rust")
         local obj = target:objectfile(sourcefile)
         local scratch = path.absolute(path.join(path.directory(obj), "cargo"))
         local profile = is_mode("debug") and "dev" or "release"
-        local profiledir = is_mode("debug") and "debug" or "release"
         table.insert(target:objectfiles(), obj)
         local args = {"rustc", "--manifest-path", path.absolute(manifest), "--locked", "--offline",
                       "--target-dir", scratch, "--target", triple, "--profile", profile, "--lib",
@@ -24,14 +23,15 @@ rule("mypaint.rust")
         batchcmds:show_progress(opt.progress, "compiling libmypaint-rust for %s", triple)
         batchcmds:mkdir(path.directory(obj))
         batchcmds:rm(scratch)
-        batchcmds:vrunv(cargo.program, args, {envs = {RUSTC = rustc.program}})
+        batchcmds:vrunv(cargo.program, args, {envs = {RUSTC = rustc.program, CARGO_BUILD_BUILD_DIR = scratch}})
+        -- Cargo can change where it puts intermediate objects under the build directory.
         batchcmds:call(function (pattern, destination)
             local objects = os.files(pattern)
             assert(#objects == 1, "expected one Cargo object matching " .. pattern)
             os.mv(objects[1], destination)
-        end, {path.join(scratch, triple, profiledir, "deps", "libmypaint_rust-*.o"), obj})
+        end, {path.join(scratch, "**", "libmypaint_rust-*.o"), obj})
         batchcmds:rm(scratch)
-        batchcmds:add_depfiles(manifest, path.join("rust", "Cargo.lock"),
+        batchcmds:add_depfiles("rust-toolchain.toml", manifest, path.join("rust", "Cargo.lock"),
                               table.unpack(os.files(path.join("rust", "src", "**.rs"))))
         batchcmds:add_depvalues(cargo.program, cargo.version, rustc.program, rustc.version,
                                os.getenv("RUSTFLAGS") or "", os.getenv("CARGO_ENCODED_RUSTFLAGS") or "",

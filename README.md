@@ -12,7 +12,7 @@ License: ISC, see [COPYING](./COPYING) for details.
 ## Build with xmake
 
 To build from a Git checkout or source archive, install xmake 3.1.2 or newer,
-a C99 toolchain and Rust 1.88 or newer with Cargo. The default configuration
+a C99 toolchain and Rust 1.100.1 or newer with Cargo. The default configuration
 builds the shared brush engine. On the first build, xmake fetches json-c 0.18
 and its build tools into its package cache. The brush settings and public enums
 come from `brushsettings.json` using xmake's built-in Lua and JSON support.
@@ -72,7 +72,11 @@ source files to `rust_sources` in `Makefile.am` for Autotools and its source tar
 
 Both build systems use Cargo to compile the package for the C target and link
 its object into libmypaint. The package has no external dependencies and
-builds offline. Consumers link libmypaint normally. Run Rust unit tests with
+builds offline once the toolchain is installed. The repository pins Rust
+1.100.1 in `rust-toolchain.toml`. With rustup, run `rustup toolchain install`
+from the checkout or extracted source directory. For a build outside that
+directory, set `RUSTUP_TOOLCHAIN=1.100.1` in the build shell.
+Consumers link libmypaint normally. Run Rust unit tests with
 `cargo test --manifest-path rust/Cargo.toml --locked --offline`.
 
 For a custom C toolchain or sysroot, install the corresponding Rust target and
@@ -103,7 +107,7 @@ the xmake declarations alongside `configure.ac`.
 
 * All configurations and builds:
   - [json-c](https://github.com/json-c/json-c/wiki) (>= 0.11)
-  - C compiler, `make` and Rust 1.88 or newer with Cargo and the target libraries.
+  - C compiler, `make` and Rust 1.100.1 or newer with Cargo and the target libraries.
 * Most configurations (all except `--disable-introspection --without-glib`):
   - [GObject-Introspection](https://live.gnome.org/GObjectIntrospection)
   - [GLib](https://wiki.gnome.org/Projects/GLib)
