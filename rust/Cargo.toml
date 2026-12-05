@@ -1,0 +1,22 @@
+[package]
+name = "libmypaint-rust"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+doctest = false
+
+# Both native builds link a single LTO object into the C library.
+[profile.dev]
+opt-level = 2
+panic = "abort"
+lto = "fat"
+codegen-units = 1
+
+[profile.release]
+panic = "abort"
+lto = "fat"
+codegen-units = 1

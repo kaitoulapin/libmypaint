@@ -17,7 +17,7 @@ jobs:
       - run: xmake f -y
       - run: xmake
       - name: Run the Rust RNG unit tests
-        run: rustc --edition=2024 --test -O rust/rng-ffi.rs -o build/test-rust-rng && build/test-rust-rng
+        run: cargo test --manifest-path rust/Cargo.toml --locked --offline
       - name: Compare generated brush settings with the Autotools generator
         if: runner.os == 'Linux'
         run: python3 tests/check-brushsettings.py build/.gens/mypaint/linux/*/release/include

@@ -76,3 +76,6 @@ m4macros/lt~obsolete.m4
 # xmake local configuration and build products
 /.xmake/
 /build/
+
+# Standalone Cargo builds and tests
+/rust/target/

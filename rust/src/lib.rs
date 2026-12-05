@@ -1,0 +1,8 @@
+#![cfg_attr(not(test), no_std)]
+#![deny(unsafe_code)]
+
+pub mod rng;
+
+// Keep the raw-pointer and C ABI code at the boundary.
+#[allow(unsafe_code)]
+mod ffi;

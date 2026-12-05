@@ -1,39 +1,41 @@
-rule("mypaint.rust-rng")
+rule("mypaint.rust")
     before_buildcmd(function (target, batchcmds, opt)
         local find_tool = import("lib.detect.find_tool")
         local target_triple = import("core.tools.rustc.target_triple")
-        local rustc = assert(find_tool("rustc", {version = true}), "rustc is required to build the brush RNG")
+        local cargo = assert(find_tool("cargo", {version = true}), "Cargo is required to build the Rust package")
+        local rustc = assert(find_tool("rustc", {program = os.getenv("RUSTC"), version = true}), "rustc is required to build the Rust package")
         local triple = get_config("rust_target")
         if not triple or triple == "auto" then
             triple = target_triple(target:plat(), target:arch())
         end
         assert(triple, "set --rust_target to the Rust target triple for this toolchain")
 
-        -- Also request a staticlib so rustc runs cross-crate LTO on the object.
-        -- Only the object enters the final C library.
-        local sourcefile = path.join("rust", "rng-ffi.rs")
+        -- Cargo also requests the staticlib link output, which enables cross-crate LTO.
+        local sourcefile = path.join("rust", "src", "lib.rs")
+        local manifest = path.join("rust", "Cargo.toml")
         local obj = target:objectfile(sourcefile)
-        local scratch = path.join(path.directory(obj), "rustc")
+        local scratch = path.absolute(path.join(path.directory(obj), "cargo"))
+        local profile = is_mode("debug") and "dev" or "release"
+        local profiledir = is_mode("debug") and "debug" or "release"
         table.insert(target:objectfiles(), obj)
-        local args = {"--edition=2024", "--crate-type=staticlib", "--crate-name=mypaint_rng",
-                      "--emit=obj,link", "--out-dir", scratch, "--target", triple,
-                      "-Cpanic=abort", "-Clto=fat", "-Ccodegen-units=1", "-Crelocation-model=pic"}
-        if is_mode("debug") then
-            -- Keep bounds checks and debug info while optimizing away Rust runtime references.
-            table.insert(args, "-Copt-level=2")
-            table.insert(args, "-Cdebuginfo=2")
-            table.insert(args, "-Cdebug-assertions=yes")
-        else
-            table.insert(args, "-Copt-level=3")
-        end
-        table.insert(args, sourcefile)
-        batchcmds:show_progress(opt.progress, "compiling Rust RNG for %s", triple)
-        batchcmds:mkdir(scratch)
-        batchcmds:vrunv(rustc.program, args)
-        batchcmds:mv(path.join(scratch, "mypaint_rng.o"), obj)
+        local args = {"rustc", "--manifest-path", path.absolute(manifest), "--locked", "--offline",
+                      "--target-dir", scratch, "--target", triple, "--profile", profile, "--lib",
+                      "--", "-Crelocation-model=pic", "--emit=obj"}
+        batchcmds:show_progress(opt.progress, "compiling libmypaint-rust for %s", triple)
+        batchcmds:mkdir(path.directory(obj))
         batchcmds:rm(scratch)
-        batchcmds:add_depfiles(sourcefile, path.join(path.directory(sourcefile), "mypaint_rng.rs"))
-        batchcmds:add_depvalues(rustc.program, rustc.version, table.unpack(args))
+        batchcmds:vrunv(cargo.program, args, {envs = {RUSTC = rustc.program}})
+        batchcmds:call(function (pattern, destination)
+            local objects = os.files(pattern)
+            assert(#objects == 1, "expected one Cargo object matching " .. pattern)
+            os.mv(objects[1], destination)
+        end, {path.join(scratch, triple, profiledir, "deps", "libmypaint_rust-*.o"), obj})
+        batchcmds:rm(scratch)
+        batchcmds:add_depfiles(manifest, path.join("rust", "Cargo.lock"),
+                              table.unpack(os.files(path.join("rust", "src", "**.rs"))))
+        batchcmds:add_depvalues(cargo.program, cargo.version, rustc.program, rustc.version,
+                               os.getenv("RUSTFLAGS") or "", os.getenv("CARGO_ENCODED_RUSTFLAGS") or "",
+                               table.unpack(args))
         batchcmds:set_depmtime(os.mtime(obj))
         batchcmds:set_depcache(target:dependfile(obj))
     end)

@@ -76,7 +76,7 @@ includes("xmake/abi.lua", "xmake/brushsettings.lua", "xmake/install.lua", "xmake
 target("mypaint")
     set_kind("$(kind)")
     set_basename("mypaint-2.0")
-    add_rules("mypaint.abi", "mypaint.brushsettings", "mypaint.install", "mypaint.rust-rng")
+    add_rules("mypaint.abi", "mypaint.brushsettings", "mypaint.install", "mypaint.rust")
     add_packages("json-c", {public = is_kind("static")})
     add_files("brushmodes.c", "fifo.c", "helpers.c", "operationqueue.c",
               "tilemap.c", "mypaint.c", "mypaint-brush.c",

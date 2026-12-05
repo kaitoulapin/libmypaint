@@ -12,11 +12,11 @@ License: ISC, see [COPYING](./COPYING) for details.
 ## Build with xmake
 
 To build from a Git checkout or source archive, install xmake 3.1.2 or newer,
-a C99 toolchain and Rust 1.88 or newer. The default configuration builds the
-shared brush engine. On the first build, xmake fetches json-c 0.18 and its build tools into
-its package cache. The brush settings and
-public enums come from `brushsettings.json` using xmake's built-in Lua and JSON
-support. Generated headers and intermediate files live in the build directory.
+a C99 toolchain and Rust 1.88 or newer with Cargo. The default configuration
+builds the shared brush engine. On the first build, xmake fetches json-c 0.18
+and its build tools into its package cache. The brush settings and public enums
+come from `brushsettings.json` using xmake's built-in Lua and JSON support.
+Generated headers and intermediate files live in the build directory.
 
 ```sh
 xmake f -y
@@ -61,12 +61,20 @@ For a downstream C project, add the staged `lib/pkgconfig` directory to
 (or `libmypaint-gegl-2.0` for the adapter). For a static build, also expose
 the target's `json-c.pc` and use `pkg-config --static --libs libmypaint-2.0`.
 
-### Brush RNG
+### Internal Rust package
 
-The C brush engine calls the Rust RNG through the existing `rng_double_*` C
-interface. Both build systems compile the vendored module with `rustc` for the
-C target and include the resulting object in the library. Cargo and network
-access are unnecessary for this step. Consumers link libmypaint normally.
+The `libmypaint-rust` Cargo package lives in [rust/](rust/). Safe components
+live under `rust/src/`, with unsafe code allowed only in `rust/src/ffi/`.
+The RNG implements the generator in `rng.rs`, and `ffi/rng.rs` handles the
+`rng_double_*` C ABI, opaque handles, and raw buffers. Put new Rust
+components alongside `rng.rs` and any C bridges under `ffi/`. Add new
+source files to `rust_sources` in `Makefile.am` for Autotools and its source tarballs.
+
+Both build systems use Cargo to compile the package for the C target and link
+its object into libmypaint. The package has no external dependencies and
+builds offline. Consumers link libmypaint normally. Run Rust unit tests with
+`cargo test --manifest-path rust/Cargo.toml --locked --offline`.
+
 For a custom C toolchain or sysroot, install the corresponding Rust target and
 pass its triple to `xmake f --rust_target=<triple>` or
 `./configure --host=<host> RUST_TARGET=<triple>`.
@@ -95,7 +103,7 @@ the xmake declarations alongside `configure.ac`.
 
 * All configurations and builds:
   - [json-c](https://github.com/json-c/json-c/wiki) (>= 0.11)
-  - C compiler, `make` and Rust 1.88 or newer for the target architecture.
+  - C compiler, `make` and Rust 1.88 or newer with Cargo and the target libraries.
 * Most configurations (all except `--disable-introspection --without-glib`):
   - [GObject-Introspection](https://live.gnome.org/GObjectIntrospection)
   - [GLib](https://wiki.gnome.org/Projects/GLib)

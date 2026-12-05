@@ -1,5 +1,5 @@
 /* To embed the brush engine, add the libmypaint sources to the include path
- * and link the Rust RNG object (rng-ffi.rs.o from xmake or rng-ffi.o from
+ * and link the Rust object (lib.rs.o from xmake or rust-ffi.o from
  * Autotools) alongside the translation unit that includes this file. */
 
 #include "helpers.c"

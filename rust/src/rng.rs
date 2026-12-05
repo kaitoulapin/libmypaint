@@ -1,4 +1,5 @@
 //! The public-domain Knuth generator as adapted by Jon Nordby for libmypaint.
+//! From kaitoulapin/knuth_rng revision 624ebd28a70614159acaf18e8ab04ec1944568e6.
 
 const KK: usize = 10;
 const LL: usize = 7;

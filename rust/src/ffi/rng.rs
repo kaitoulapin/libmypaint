@@ -1,24 +1,15 @@
-// C ABI for the libmypaint generator from kaitoulapin/knuth_rng, commit
-// 624ebd28a70614159acaf18e8ab04ec1944568e6 (see LICENSE in this directory).
-#![cfg_attr(not(test), no_std)]
+//! C ABI for the generator declared in rng-double.h.
+//!
+//! A handle must refer to a live generator allocated by rng_double_new.
+//! Calls that use the handle require exclusive access to that generator.
 
-mod mypaint_rng;
-
+use crate::rng::RngDouble;
 use core::ffi::{c_int, c_long, c_void};
 use core::{mem, ptr, slice};
-use mypaint_rng::RngDouble;
 
 unsafe extern "C" {
     fn malloc(size: usize) -> *mut c_void;
     fn free(ptr: *mut c_void);
-    #[cfg(not(test))]
-    fn abort() -> !;
-}
-
-#[cfg(not(test))]
-#[panic_handler]
-fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
-    unsafe { abort() }
 }
 
 // The C implementation exported these sentinels as data symbols.
