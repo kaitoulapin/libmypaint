@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
 //! C ABI for the generator declared in rng-double.h.
 //!
 //! A handle must refer to a live generator allocated by rng_double_new.

@@ -157,7 +157,9 @@ DISTCLEANFILES = MyPaint-@LIBMYPAINT_API_PLATFORM_VERSION@.gir.files
 
 EXTRA_DIST = \
 	$(rust_sources) \
-	rust/LICENSE \
+	rust/LICENSE-APACHE \
+	rust/LICENSE-MIT \
+	rust/LICENSE-UNLICENSE \
 	xmake/rust.lua \
 	xmake.lua \
 	xmake/abi.lua \

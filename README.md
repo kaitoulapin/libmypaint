@@ -7,7 +7,7 @@
 This is the brush library used by MyPaint. A number of other painting
 programs use it too.
 
-License: ISC, see [COPYING](./COPYING) for details.
+The C library is licensed under the ISC license. [COPYING](./COPYING)
 
 ## Build with xmake
 
@@ -83,9 +83,13 @@ For a custom C toolchain or sysroot, install the corresponding Rust target and
 pass its triple to `xmake f --rust_target=<triple>` or
 `./configure --host=<host> RUST_TARGET=<triple>`.
 
-The implementation comes from the `codex/libmypaint-rng` branch of
+The Rust crate is available under either Apache-2.0 or MIT at your option.
+[Apache-2.0 license](rust/LICENSE-APACHE) · [MIT license](rust/LICENSE-MIT)
+
+The vendored `rust/src/rng.rs` file retains its original Unlicense dedication.
+It comes from the `codex/libmypaint-rng` branch of
 `kaitoulapin/knuth_rng`, revision [624ebd2](https://github.com/kaitoulapin/knuth_rng/commit/624ebd28a70614159acaf18e8ab04ec1944568e6).
-Its public-domain dedication is in [rust/LICENSE](rust/LICENSE).
+[Original license](rust/LICENSE-UNLICENSE)
 
 ### Migration status
 

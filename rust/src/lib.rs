@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_code)]
 
