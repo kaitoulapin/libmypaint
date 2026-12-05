@@ -38,6 +38,7 @@ xmake
 | --- | --- |
 | `--kind=static` | Build a static library. The default is shared. |
 | `-m debug` | Build with debug symbols and enable assertions in the library. |
+| `--legacy_rng=y` | Restore the original Knuth RNG sequence. The default is xoshiro256+. |
 | `--glib=y` | Build GObject boxed types. Uses shared GLib from xrepo, or the installed `gobject-2.0` package with `--system_deps=y`. |
 | `--gegl=y` | Build the separate GEGL adapter and its test. Requires native `gegl-0.4` and `gobject-2.0` development packages from the same installation. Also enables GLib in the core. |
 | `--i18n=y` | Compile the translations in `po/LINGUAS` using the build host's `msgfmt`. Uses the target gettext runtime and installs catalogs under `share/locale`. |
@@ -65,9 +66,9 @@ the target's `json-c.pc` and use `pkg-config --static --libs libmypaint-2.0`.
 
 The `libmypaint-rust` Cargo package lives in [rust/](rust/). Safe components
 live under `rust/src/`, with unsafe code allowed only in `rust/src/ffi/`.
-The RNG implements the generator in `rng.rs`, and `ffi/rng.rs` handles the
-`rng_double_*` C ABI, opaque handles, and raw buffers. The brush mapping
-evaluator lives in `mapping.rs`. Its FFI bridge borrows the mapping data
+The RNG implementations live in `xoshiro.rs` and `rng.rs`. Their shared
+`ffi/rng.rs` bridge handles the `rng_double_*` C ABI, opaque handles, and raw
+buffers. The brush mapping evaluator lives in `mapping.rs`. Its FFI bridge borrows the mapping data
 owned by `mypaint-mapping.c` and exports `mypaint_mapping_calculate`. Put new Rust
 components alongside `rng.rs` and any C bridges under `ffi/`. Add new
 source files to `rust_sources` in `Makefile.am` for Autotools and its source tarballs.
@@ -84,6 +85,24 @@ Consumers link libmypaint normally. Run Rust unit tests with
 For a custom C toolchain or sysroot, install the corresponding Rust target and
 pass its triple to `xmake f --rust_target=<triple>` or
 `./configure --host=<host> RUST_TARGET=<triple>`.
+
+### Brush RNG and compatibility
+
+New builds use xoshiro256+ with SplitMix64 seed expansion. The C ABI still
+uses the low 30 bits of each seed and returns values in `[0, 1)` at 52-bit
+fractional precision. Bulk calls leave pending scalar values available.
+Xoshiro256+ yields a different sequence for the same seed, so replay of an
+existing stroke can produce different pixels. Use the legacy setting for
+the original libmypaint stream.
+
+| Build system | Legacy setting |
+| --- | --- |
+| xmake | `xmake f --legacy_rng=y` |
+| Autotools | `./configure --enable-legacy-rng` |
+| Cargo | `--features legacy-rng` |
+
+The xoshiro256+ and SplitMix64 implementation cites its upstream sources
+and carries their public-domain dedication. [xoshiro source](rust/src/xoshiro.rs)
 
 The Rust crate is available under either Apache-2.0 or MIT at your option.
 [Apache-2.0 license](rust/LICENSE-APACHE) · [MIT license](rust/LICENSE-MIT)

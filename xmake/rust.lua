@@ -18,8 +18,11 @@ rule("mypaint.rust")
         local profile = is_mode("debug") and "dev" or "release"
         table.insert(target:objectfiles(), obj)
         local args = {"rustc", "--manifest-path", path.absolute(manifest), "--locked", "--offline",
-                      "--target-dir", scratch, "--target", triple, "--profile", profile, "--lib",
-                      "--", "-Crelocation-model=pic", "--emit=obj"}
+                      "--target-dir", scratch, "--target", triple, "--profile", profile, "--lib"}
+        if get_config("legacy_rng") then
+            table.join2(args, "--features", "legacy-rng")
+        end
+        table.join2(args, "--", "-Crelocation-model=pic", "--emit=obj")
         batchcmds:show_progress(opt.progress, "compiling libmypaint-rust for %s", triple)
         batchcmds:mkdir(path.directory(obj))
         batchcmds:rm(scratch)

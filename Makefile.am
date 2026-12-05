@@ -132,7 +132,8 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_SOURCES = $(libmypaint_public_HE
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LIBADD = rust-ffi.lo
 
 rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.rs \
-	rust/src/mapping.rs rust/src/rng.rs rust/src/ffi/mod.rs rust/src/ffi/mapping.rs rust/src/ffi/rng.rs
+	rust/src/mapping.rs rust/src/rng.rs rust/src/xoshiro.rs \
+	rust/src/ffi/mod.rs rust/src/ffi/mapping.rs rust/src/ffi/rng.rs
 
 # Cargo's staticlib link output enables cross-crate LTO. Both C libraries
 # consume the resulting PIC object directly.
@@ -141,7 +142,7 @@ rust-ffi.$(OBJEXT): $(rust_sources) Makefile
 	$(AM_V_GEN)RUSTC="$(RUSTC)" RUSTFLAGS="$(RUSTFLAGS)" CARGO_BUILD_BUILD_DIR=cargo-build \
 		"$(CARGO)" rustc --locked --offline \
 		--manifest-path "$(srcdir)/rust/Cargo.toml" --target-dir cargo-build \
-		--target "$(RUST_TARGET)" --profile "$(RUST_PROFILE)" --lib -- -Crelocation-model=pic --emit=obj
+		--target "$(RUST_TARGET)" --profile "$(RUST_PROFILE)" --lib $(RNG_CARGO_FLAGS) -- -Crelocation-model=pic --emit=obj
 	$(AM_V_at)obj=$$(find cargo-build -type f -name 'libmypaint_rust-*.o'); \
 		test -f "$$obj" || { echo 'Expected one libmypaint-rust object from Cargo' >&2; exit 1; }; \
 		mv "$$obj" $@

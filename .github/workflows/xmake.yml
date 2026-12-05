@@ -16,13 +16,19 @@ jobs:
           xmake-version: '3.1.2'
       - run: xmake f -y
       - run: xmake
-      - name: Run the Rust RNG unit tests
+      - name: Run the Rust unit tests
         run: cargo test --manifest-path rust/Cargo.toml --locked --offline
       - name: Compare generated brush settings with the Autotools generator
         if: runner.os == 'Linux'
         run: python3 tests/check-brushsettings.py build/.gens/mypaint/linux/*/release/include
       - run: xmake test
       - run: xmake install -o stage mypaint
+      - name: Test the legacy Knuth RNG
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked --offline --features legacy-rng
+          xmake f -y --legacy_rng=y
+          xmake test
 
   mingw:
     runs-on: windows-latest

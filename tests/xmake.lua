@@ -20,6 +20,9 @@ for _, name in ipairs({"test-brush-load", "test-brush-persistence", "test-detail
         add_deps("mypaint-test-support")
         -- The RNG test uses standard C assertions, including in release builds.
         add_files(name .. ".c", {undefines = "NDEBUG"})
+        if name == "test-rng" and has_config("legacy_rng") then
+            add_defines("MYPAINT_TEST_LEGACY_RNG")
+        end
         set_rundir("$(projectdir)")
         add_tests("default")
     target_end()

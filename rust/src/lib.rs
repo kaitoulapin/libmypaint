@@ -4,7 +4,10 @@
 #![deny(unsafe_code)]
 
 mod mapping;
+#[cfg(feature = "legacy-rng")]
 pub mod rng;
+#[cfg(not(feature = "legacy-rng"))]
+mod xoshiro;
 
 // Keep the raw-pointer and C ABI code at the boundary.
 #[allow(unsafe_code)]

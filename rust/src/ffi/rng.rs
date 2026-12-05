@@ -5,7 +5,10 @@
 //! A handle must refer to a live generator allocated by rng_double_new.
 //! Calls that use the handle require exclusive access to that generator.
 
+#[cfg(feature = "legacy-rng")]
 use crate::rng::RngDouble;
+#[cfg(not(feature = "legacy-rng"))]
+use crate::xoshiro::RngDouble;
 use core::ffi::{c_int, c_long, c_void};
 use core::{mem, ptr, slice};
 
@@ -57,14 +60,18 @@ pub unsafe extern "C" fn rng_double_cycle(rng: *mut RngDouble) -> f64 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rng_double_get_array(rng: *mut RngDouble, out: *mut f64, n: c_int) {
-    if n < 10 {
+    if n < 10 || n as usize > isize::MAX as usize / mem::size_of::<f64>() {
         return;
     }
     let n = n as usize;
     unsafe {
-        // A caller may pass uninitialized C storage. Establish valid f64s before
-        // borrowing it as a Rust slice.
-        out.write_bytes(0, n);
-        (*rng).get_array(slice::from_raw_parts_mut(out, n));
+        #[cfg(feature = "legacy-rng")]
+        {
+            // Establish valid f64s before borrowing the buffer as a slice of them.
+            out.write_bytes(0, n);
+            (*rng).get_array(slice::from_raw_parts_mut(out, n));
+        }
+        #[cfg(not(feature = "legacy-rng"))]
+        (*rng).get_array(slice::from_raw_parts_mut(out.cast::<mem::MaybeUninit<f64>>(), n));
     }
 }

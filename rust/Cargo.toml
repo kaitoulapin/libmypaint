@@ -6,6 +6,9 @@ rust-version = "1.100.1"
 license = "Apache-2.0 OR MIT"
 publish = false
 
+[features]
+legacy-rng = []
+
 [lib]
 crate-type = ["staticlib"]
 doctest = false

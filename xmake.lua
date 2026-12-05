@@ -11,6 +11,12 @@ option("rust_target")
     set_description("Override the Rust target triple for the selected C toolchain")
 option_end()
 
+option("legacy_rng")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Use the original Knuth RNG sequence")
+option_end()
+
 option("system_deps")
     set_default(false)
     set_showmenu(true)

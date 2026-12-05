@@ -128,6 +128,17 @@ AC_PATH_PROG([RUSTC], [rustc])
 AS_IF([test -z "$CARGO" || test -z "$RUSTC"],
       [AC_MSG_ERROR([Cargo and rustc from Rust 1.100.1 or later are required to build libmypaint-rust])])
 
+AC_ARG_ENABLE([legacy-rng],
+  [AS_HELP_STRING([--enable-legacy-rng], [use the original Knuth RNG sequence])],
+  [AS_CASE([$enableval], [yes|no], [], [AC_MSG_ERROR([--enable-legacy-rng takes yes or no])])],
+  [enable_legacy_rng=no])
+RNG_CARGO_FLAGS=
+AS_IF([test "$enable_legacy_rng" = yes], [
+  RNG_CARGO_FLAGS="--features legacy-rng"
+  AC_DEFINE([MYPAINT_TEST_LEGACY_RNG], [1], [Use legacy Knuth reference vectors in the RNG test])
+])
+AC_SUBST([RNG_CARGO_FLAGS])
+
 AS_IF([test -z "$RUST_TARGET"], [
   AS_CASE([$host_os],
     [mingw*], [RUST_TARGET="$host_cpu-pc-windows-gnu"],
@@ -167,7 +178,7 @@ AC_MSG_CHECKING([whether Cargo can build libmypaint-rust for $RUST_TARGET])
 rm -rf conftest-rust
 AS_IF([RUSTC="$RUSTC" CARGO_BUILD_BUILD_DIR=conftest-rust \
        "$CARGO" rustc --manifest-path "$srcdir/rust/Cargo.toml" --locked --offline \
-       --target-dir conftest-rust --target "$RUST_TARGET" --profile "$RUST_PROFILE" --lib \
+       --target-dir conftest-rust --target "$RUST_TARGET" --profile "$RUST_PROFILE" --lib $RNG_CARGO_FLAGS \
        -- -Crelocation-model=pic --emit=obj >&AS_MESSAGE_LOG_FD 2>&1], [], [
   AC_MSG_FAILURE([libmypaint-rust requires Rust 1.100.1 or later with Cargo and the target libraries for $RUST_TARGET])
 ])
