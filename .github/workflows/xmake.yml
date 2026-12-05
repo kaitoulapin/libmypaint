@@ -33,7 +33,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the pinned Rust toolchain and MinGW target
         shell: pwsh
-        run: rustup toolchain install --no-self-update --target x86_64-pc-windows-gnu
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add x86_64-pc-windows-gnu
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
