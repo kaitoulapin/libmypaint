@@ -7,6 +7,7 @@ TESTS = \
 	test-brush-persistence		\
 	test-details				\
 	test-fixed-tiled-surface	\
+	test-mapping			\
 	test-rng
 
 EXTRA_PROGRAMS = $(TESTS)

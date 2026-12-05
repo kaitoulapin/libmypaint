@@ -13,7 +13,7 @@ target("mypaint-test-support")
 target_end()
 
 for _, name in ipairs({"test-brush-load", "test-brush-persistence", "test-details",
-                       "test-fixed-tiled-surface", "test-rng"}) do
+                       "test-fixed-tiled-surface", "test-mapping", "test-rng"}) do
     target(name)
         set_kind("binary")
         set_default(false)

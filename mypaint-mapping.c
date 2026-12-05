@@ -30,22 +30,22 @@
 
 #include "helpers.h"
 
-// user-defined mappings
-// (the curves you can edit in the brush settings)
+// User-defined mappings (the curves you can edit in the brush settings).
+// The Rust evaluator borrows these layouts via rust/src/ffi/mapping.rs.
 
 typedef struct {
   // a set of control points (stepwise linear)
   float xvalues[64];
   float yvalues[64];
-  int n;
 } ControlPoints;
 
 struct MyPaintMapping {
-    float base_value; // FIXME: accessed directly from mypaint-brush.c
+    float base_value;
 
     int inputs;
     ControlPoints * pointsList; // one for each input
     int inputs_used; // optimization
+    int * pointCounts; // stored together after pointsList in the same allocation
 
 };
 
@@ -56,9 +56,9 @@ mypaint_mapping_new(int inputs_)
     MyPaintMapping *self = (MyPaintMapping *)malloc(sizeof(MyPaintMapping));
 
     self->inputs = inputs_;
-    self->pointsList = (ControlPoints *)malloc(sizeof(ControlPoints)*self->inputs);
-    int i = 0;
-    for (i=0; i<self->inputs; i++) self->pointsList[i].n = 0;
+    self->pointsList = malloc((sizeof(ControlPoints) + sizeof(int)) * self->inputs);
+    self->pointCounts = self->inputs > 0 ? (int *)(self->pointsList + self->inputs) : NULL;
+    for (int i = 0; i < self->inputs; i++) self->pointCounts[i] = 0;
 
     self->inputs_used = 0;
     self->base_value = 0;
@@ -88,22 +88,20 @@ void mypaint_mapping_set_n (MyPaintMapping * self, int input, int n)
     assert (input >= 0 && input < self->inputs);
     assert (n >= 0 && n <= 64);
     assert (n != 1); // cannot build a linear mapping with only one point
-    ControlPoints * p = self->pointsList + input;
+    int *count = &self->pointCounts[input];
 
-    if (n != 0 && p->n == 0) self->inputs_used++;
-    if (n == 0 && p->n != 0) self->inputs_used--;
+    self->inputs_used += (n != 0) - (*count != 0);
     assert(self->inputs_used >= 0);
     assert(self->inputs_used <= self->inputs);
 
-    p->n = n;
+    *count = n;
 }
 
 
 int mypaint_mapping_get_n (MyPaintMapping * self, int input)
 {
     assert (input >= 0 && input < self->inputs);
-    ControlPoints * p = self->pointsList + input;
-    return p->n;
+    return self->pointCounts[input];
 }
 
 void mypaint_mapping_set_point (MyPaintMapping * self, int input, int index, float x, float y)
@@ -111,7 +109,7 @@ void mypaint_mapping_set_point (MyPaintMapping * self, int input, int index, flo
     assert (input >= 0 && input < self->inputs);
     assert (index >= 0 && index < 64);
     ControlPoints * p = self->pointsList + input;
-    assert (index < p->n);
+    assert (index < self->pointCounts[input]);
 
     if (index > 0) {
       assert (x >= p->xvalues[index-1]);
@@ -126,7 +124,7 @@ void mypaint_mapping_get_point (MyPaintMapping * self, int input, int index, flo
     assert (input >= 0 && input < self->inputs);
     assert (index >= 0 && index < 64);
     ControlPoints * p = self->pointsList + input;
-    assert (index < p->n);
+    assert (index < self->pointCounts[input]);
 
     *x = p->xvalues[index];
     *y = p->yvalues[index];
@@ -141,50 +139,6 @@ int
 mypaint_mapping_get_inputs_used_n(MyPaintMapping *self)
 {
     return self->inputs_used;
-}
-
-float mypaint_mapping_calculate (MyPaintMapping * self, float * data)
-{
-    int j;
-    float result;
-    result = self->base_value;
-
-    // constant mapping (common case)
-    if (self->inputs_used == 0) return result;
-
-    for (j=0; j<self->inputs; j++) {
-      ControlPoints * p = self->pointsList + j;
-
-      if (p->n) {
-        float x, y;
-        x = data[j];
-
-        // find the segment with the slope that we need to use
-        float x0, y0, x1, y1;
-        x0 = p->xvalues[0];
-        y0 = p->yvalues[0];
-        x1 = p->xvalues[1];
-        y1 = p->yvalues[1];
-
-        int i;
-        for (i=2; i<p->n && x>x1; i++) {
-          x0 = x1;
-          y0 = y1;
-          x1 = p->xvalues[i];
-          y1 = p->yvalues[i];
-        }
-
-        if (x0 == x1 || y0 == y1) {
-          y = y0;
-        } else {
-          // linear interpolation
-          y = (y1*(x - x0) + y0*(x1 - x)) / (x1 - x0);
-        }
-
-        result += y;
-      }
-    }
-    return result;
 }
 
 // used in mypaint itself for the global pressure mapping

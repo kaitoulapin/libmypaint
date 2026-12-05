@@ -66,7 +66,9 @@ the target's `json-c.pc` and use `pkg-config --static --libs libmypaint-2.0`.
 The `libmypaint-rust` Cargo package lives in [rust/](rust/). Safe components
 live under `rust/src/`, with unsafe code allowed only in `rust/src/ffi/`.
 The RNG implements the generator in `rng.rs`, and `ffi/rng.rs` handles the
-`rng_double_*` C ABI, opaque handles, and raw buffers. Put new Rust
+`rng_double_*` C ABI, opaque handles, and raw buffers. The brush mapping
+evaluator lives in `mapping.rs`. Its FFI bridge borrows the mapping data
+owned by `mypaint-mapping.c` and exports `mypaint_mapping_calculate`. Put new Rust
 components alongside `rng.rs` and any C bridges under `ffi/`. Add new
 source files to `rust_sources` in `Makefile.am` for Autotools and its source tarballs.
 
@@ -90,6 +92,9 @@ The vendored `rust/src/rng.rs` file retains its original Unlicense dedication.
 It comes from the `codex/libmypaint-rng` branch of
 `kaitoulapin/knuth_rng`, revision [624ebd2](https://github.com/kaitoulapin/knuth_rng/commit/624ebd28a70614159acaf18e8ab04ec1944568e6).
 [Original license](rust/LICENSE-UNLICENSE)
+
+The ported mapping evaluator retains the original ISC license and attribution.
+[Mapping source](rust/src/mapping.rs)
 
 ### Migration status
 

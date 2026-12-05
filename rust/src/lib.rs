@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_code)]
 
+mod mapping;
 pub mod rng;
 
 // Keep the raw-pointer and C ABI code at the boundary.
