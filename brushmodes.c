@@ -264,39 +264,6 @@ draw_dab_pixels_BlendMode_Color (uint16_t *mask,
   }
 };
 
-// This blend mode is used for smudging and erasing.  Smudging
-// allows to "drag" around transparency as if it was a color.  When
-// smuding over a region that is 60% opaque the result will stay 60%
-// opaque (color_a=0.6).  For normal erasing color_a is set to 0.0
-// and color_r/g/b will be ignored. This function can also do normal
-// blending (color_a=1.0).
-//
-void draw_dab_pixels_BlendMode_Normal_and_Eraser (uint16_t * mask,
-                                                  uint16_t * rgba,
-                                                  uint16_t color_r,
-                                                  uint16_t color_g,
-                                                  uint16_t color_b,
-                                                  uint16_t color_a,
-                                                  uint16_t opacity) {
-
-  while (1) {
-    for (; mask[0]; mask++, rgba+=4) {
-      uint32_t opa_a = mask[0]*(uint32_t)opacity/(1<<15); // topAlpha
-      uint32_t opa_b = (1<<15)-opa_a; // bottomAlpha
-      opa_a = opa_a * color_a / (1<<15);
-      rgba[3] = opa_a + opa_b * rgba[3] / (1<<15);
-      rgba[0] = (opa_a*color_r + opa_b*rgba[0])/(1<<15);
-      rgba[1] = (opa_a*color_g + opa_b*rgba[1])/(1<<15);
-      rgba[2] = (opa_a*color_b + opa_b*rgba[2])/(1<<15);
-
-    }
-    if (!mask[1]) break;
-    rgba += mask[1];
-    mask += 2;
-  }
-};
-
-
 // Fast sigmoid-like function with constant offsets, used to get a
 // fairly smooth transition between additive and spectral blending.
 float spectral_blend_factor(float x) {

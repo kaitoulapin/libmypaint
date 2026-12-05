@@ -517,6 +517,11 @@ process_op(uint16_t *rgba_p, uint16_t *mask,
                     op->aspect_ratio, op->angle
                     );
 
+    // A mask containing only its terminator covers no pixels.
+    if (mask_length <= 2) {
+      return;
+    }
+
     // second, we use the mask to stamp a dab for each activated blend mode
     if (op->paint < 1.0) {
       if (op->normal) {
@@ -525,10 +530,10 @@ process_op(uint16_t *rgba_p, uint16_t *mask,
                                op->color_r, op->color_g, op->color_b,
                                op->normal*op->opaque*(1 - op->paint)*(1<<15));
         } else {
-          // normal case for brushes that use smudging (eg. watercolor)
-          draw_dab_pixels_BlendMode_Normal_and_Eraser(mask, rgba_p,
-                                                      op->color_r, op->color_g, op->color_b, op->color_a*(1<<15),
-                                                      op->normal*op->opaque*(1 - op->paint)*(1<<15));
+          // Erasing and brushes that carry transparency through smudging.
+          const MyPaintBlendColor color = {op->color_r, op->color_g, op->color_b, op->color_a*(1<<15)};
+          mypaint_blend_normal_and_eraser(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
+                                         color, op->normal*op->opaque*(1 - op->paint)*(1<<15));
         }
       }
 

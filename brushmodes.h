@@ -42,6 +42,14 @@ void draw_dab_pixels_BlendMode_Normal_and_Eraser (uint16_t * mask,
                                                   uint16_t color_a,
                                                   uint16_t opacity);
 
+typedef struct {
+    uint16_t r, g, b, a;
+} MyPaintBlendColor;
+
+void mypaint_blend_normal_and_eraser(const uint16_t *mask, size_t mask_length,
+                                     uint16_t *rgba, size_t pixels, MyPaintBlendColor color,
+                                     uint16_t opacity);
+
 void draw_dab_pixels_BlendMode_Normal_and_Eraser_Paint (uint16_t * mask,
                                                   uint16_t * rgba,
                                                   uint16_t color_r,
