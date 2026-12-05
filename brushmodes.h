@@ -1,6 +1,7 @@
 #ifndef BRUSHMODES_H
 #define BRUSHMODES_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 void draw_dab_pixels_BlendMode_Normal (uint16_t * mask,
@@ -9,6 +10,10 @@ void draw_dab_pixels_BlendMode_Normal (uint16_t * mask,
                                        uint16_t color_g,
                                        uint16_t color_b,
                                        uint16_t opacity);
+
+void mypaint_blend_normal(const uint16_t *mask, size_t mask_length,
+                          uint16_t *rgba, size_t pixels, uint16_t color_r,
+                          uint16_t color_g, uint16_t color_b, uint16_t opacity);
 
 void draw_dab_pixels_BlendMode_Normal_Paint (uint16_t * mask,
                                        uint16_t * rgba,

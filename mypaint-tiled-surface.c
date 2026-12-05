@@ -373,7 +373,7 @@ calculate_opa(float rr, float hardness,
 }
 
 // Must be threadsafe
-void render_dab_mask (uint16_t * mask,
+static size_t render_dab_mask_with_length (uint16_t * mask,
                         float x, float y,
                         float radius,
                         float hardness,
@@ -490,7 +490,16 @@ void render_dab_mask (uint16_t * mask,
     }
     *mask_p++ = 0;
     *mask_p++ = 0;
+    return (size_t)(mask_p - mask);
   }
+
+void
+render_dab_mask(uint16_t *mask, float x, float y, float radius, float hardness,
+                float softness, float aspect_ratio, float angle)
+{
+    render_dab_mask_with_length(mask, x, y, radius, hardness, softness,
+                                aspect_ratio, angle);
+}
 
 // Must be threadsafe
 void
@@ -499,7 +508,7 @@ process_op(uint16_t *rgba_p, uint16_t *mask,
 {
 
     // first, we calculate the mask (opacity for each pixel)
-    render_dab_mask(mask,
+    const size_t mask_length = render_dab_mask_with_length(mask,
                     op->x - tx*MYPAINT_TILE_SIZE,
                     op->y - ty*MYPAINT_TILE_SIZE,
                     op->radius,
@@ -512,8 +521,9 @@ process_op(uint16_t *rgba_p, uint16_t *mask,
     if (op->paint < 1.0) {
       if (op->normal) {
         if (op->color_a == 1.0) {
-          draw_dab_pixels_BlendMode_Normal(mask, rgba_p,
-                                           op->color_r, op->color_g, op->color_b, op->normal*op->opaque*(1 - op->paint)*(1<<15));
+          mypaint_blend_normal(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
+                               op->color_r, op->color_g, op->color_b,
+                               op->normal*op->opaque*(1 - op->paint)*(1<<15));
         } else {
           // normal case for brushes that use smudging (eg. watercolor)
           draw_dab_pixels_BlendMode_Normal_and_Eraser(mask, rgba_p,

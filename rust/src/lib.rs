@@ -3,6 +3,7 @@
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_code)]
 
+mod blend;
 mod mapping;
 #[cfg(feature = "legacy-rng")]
 pub mod rng;

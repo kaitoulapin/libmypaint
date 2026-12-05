@@ -132,8 +132,8 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_SOURCES = $(libmypaint_public_HE
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LIBADD = rust-ffi.lo
 
 rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.rs \
-	rust/src/mapping.rs rust/src/rng.rs rust/src/xoshiro.rs \
-	rust/src/ffi/mod.rs rust/src/ffi/mapping.rs rust/src/ffi/rng.rs
+	rust/src/blend.rs rust/src/mapping.rs rust/src/rng.rs rust/src/xoshiro.rs \
+	rust/src/ffi/mod.rs rust/src/ffi/blend.rs rust/src/ffi/mapping.rs rust/src/ffi/rng.rs
 
 # Cargo's staticlib link output enables cross-crate LTO. Both C libraries
 # consume the resulting PIC object directly.
