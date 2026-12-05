@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+// SPDX-FileCopyrightText: 2026 libmypaint contributors
+
+//! Pixel operations on drawing surfaces.
+
+pub(crate) mod blend;

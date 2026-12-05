@@ -64,14 +64,18 @@ the target's `json-c.pc` and use `pkg-config --static --libs libmypaint-2.0`.
 
 ### Internal Rust package
 
-The `libmypaint-rust` Cargo package lives in [rust/](rust/). Safe components
-live under `rust/src/`, with unsafe code allowed only in `rust/src/ffi/`.
-The RNG implementations live in `xoshiro.rs` and `rng.rs`. Their shared
-`ffi/rng.rs` bridge handles the `rng_double_*` C ABI, opaque handles, and raw
-buffers. The brush mapping evaluator lives in `mapping.rs`. Its FFI bridge borrows the mapping data
-owned by `mypaint-mapping.c` and exports `mypaint_mapping_calculate`. Put new Rust
-components alongside `rng.rs` and any C bridges under `ffi/`. Add new
-source files to `rust_sources` in `Makefile.am` for Autotools and its source tarballs.
+The `libmypaint-rust` Cargo package lives in [rust/](rust/). Source files are
+grouped by responsibility under `rust/src/`.
+
+- `brush/` implements brush settings and mapping evaluation.
+- `surface/` implements pixel operations, including normal blending.
+- `rng/` implements the random streams. The `rng.rs` module selects the
+  implementation at compile time.
+- `ffi/` implements the C ABI. Raw pointers and other unsafe operations
+  are confined to this module.
+
+Place new implementations in the corresponding module and add their source
+files to `rust_sources` in `Makefile.am` for Autotools and source tarballs.
 
 Both build systems use Cargo to compile the package for the C target and link
 its object into libmypaint. The package has no external dependencies and
@@ -101,19 +105,26 @@ the original libmypaint stream.
 | Autotools | `./configure --enable-legacy-rng` |
 | Cargo | `--features legacy-rng` |
 
-The xoshiro256+ and SplitMix64 implementation cites its upstream sources
-and carries their public-domain dedication. [xoshiro source](rust/src/xoshiro.rs)
+### Rust source licensing
 
-The Rust crate is available under either Apache-2.0 or MIT at your option.
-[Apache-2.0 license](rust/LICENSE-APACHE) · [MIT license](rust/LICENSE-MIT)
+Original Rust code is available under Apache-2.0 or MIT at your option.
+The ported mapping and blending code retains its ISC license and attribution.
+The [Knuth implementation](rust/src/rng/knuth.rs) retains its Unlicense
+dedication. The [xoshiro256+ implementation](rust/src/rng/xoshiro256_plus.rs)
+retains the upstream public-domain notice.
 
-The vendored `rust/src/rng.rs` file retains its original Unlicense dedication.
-It comes from the `codex/libmypaint-rng` branch of
-`kaitoulapin/knuth_rng`, revision [624ebd2](https://github.com/kaitoulapin/knuth_rng/commit/624ebd28a70614159acaf18e8ab04ec1944568e6).
-[Original license](rust/LICENSE-UNLICENSE)
+[License texts](rust/LICENSES/) accompany the Rust sources. Release builds
+install the applicable license texts in `share/libmypaint/rust-licenses/`.
+Use [REUSE](https://reuse.software/) to check the crate's per-file declarations
+and export its SPDX inventory.
 
-The ported mapping evaluator retains the original ISC license and attribution.
-[Mapping source](rust/src/mapping.rs)
+```sh
+reuse --root "$PWD/rust" lint
+reuse --root "$PWD/rust" spdx -o rust-sources.spdx
+```
+
+GitHub Actions publishes the SPDX inventory and the REUSE JSON report as
+the `rust-source-licenses` artifact.
 
 ### Migration status
 

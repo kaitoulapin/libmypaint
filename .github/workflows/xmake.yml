@@ -11,6 +11,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install --no-self-update
+      - name: Check and export Rust source licenses
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          pipx run --spec 'reuse==6.3.0' reuse --root "$PWD/rust" lint --json |
+            tee "$RUNNER_TEMP/rust-license-metadata.json"
+          pipx run --spec 'reuse==6.3.0' reuse --root "$PWD/rust" spdx -o "$RUNNER_TEMP/rust-sources.spdx"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: rust-source-licenses
+          path: |
+            ${{ runner.temp }}/rust-license-metadata.json
+            ${{ runner.temp }}/rust-sources.spdx
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: '3.1.2'

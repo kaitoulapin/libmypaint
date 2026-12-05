@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
+// SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-use crate::blend;
+use crate::surface::blend;
 use core::{mem, slice};
 
 /// # Safety

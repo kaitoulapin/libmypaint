@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: LicenseRef-Xoshiro-Public-Domain
+// SPDX-FileCopyrightText: NONE
+
 // The xoshiro256+ transition is from David Blackman and Sebastiano Vigna
 // (2018). The SplitMix64 seed expansion is from Sebastiano Vigna (2015).
 // https://prng.di.unimi.it/xoshiro256plus.c
@@ -63,13 +66,13 @@ const SCALAR_BATCH: usize = 10;
 const C_SEED_MASK: u64 = (1 << 30) - 1;
 
 /// The buffered stream expected by libmypaint's C RNG interface.
-pub struct RngDouble {
+pub struct BufferedXoshiro256Plus {
     stream: Xoshiro256Plus,
     pending: [f64; SCALAR_BATCH],
     next: usize,
 }
 
-impl RngDouble {
+impl BufferedXoshiro256Plus {
     pub fn new(seed: i64) -> Self {
         Self {
             stream: Xoshiro256Plus::new(seed as u64 & C_SEED_MASK),

@@ -138,6 +138,7 @@ AS_IF([test "$enable_legacy_rng" = yes], [
   AC_DEFINE([MYPAINT_TEST_LEGACY_RNG], [1], [Use legacy Knuth reference vectors in the RNG test])
 ])
 AC_SUBST([RNG_CARGO_FLAGS])
+AM_CONDITIONAL([LEGACY_RNG], [test "$enable_legacy_rng" = yes])
 
 AS_IF([test -z "$RUST_TARGET"], [
   AS_CASE([$host_os],

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
+// SPDX-FileCopyrightText: 2026 libmypaint contributors
+
+//! Internal Rust components for the MyPaint brush engine.
 
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_code)]
 
-mod blend;
-mod mapping;
-#[cfg(feature = "legacy-rng")]
+mod brush;
 pub mod rng;
-#[cfg(not(feature = "legacy-rng"))]
-mod xoshiro;
+mod surface;
 
 // Keep the raw-pointer and C ABI code at the boundary.
 #[allow(unsafe_code)]

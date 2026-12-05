@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
+// SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-use crate::mapping;
+use crate::brush::mapping;
 use core::{ffi::c_int, mem::MaybeUninit, slice};
 
 const MAX_POINTS: usize = 64;

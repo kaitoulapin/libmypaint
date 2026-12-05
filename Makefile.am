@@ -132,8 +132,19 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_SOURCES = $(libmypaint_public_HE
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LIBADD = rust-ffi.lo
 
 rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.rs \
-	rust/src/blend.rs rust/src/mapping.rs rust/src/rng.rs rust/src/xoshiro.rs \
-	rust/src/ffi/mod.rs rust/src/ffi/blend.rs rust/src/ffi/mapping.rs rust/src/ffi/rng.rs
+	rust/src/brush.rs rust/src/brush/mapping.rs \
+	rust/src/surface.rs rust/src/surface/blend.rs \
+	rust/src/rng.rs rust/src/rng/knuth.rs rust/src/rng/xoshiro256_plus.rs \
+	rust/src/ffi.rs rust/src/ffi/blend.rs rust/src/ffi/mapping.rs rust/src/ffi/rng.rs
+
+dist_pkgdata_DATA = COPYING
+rustlicensedir = $(pkgdatadir)/rust-licenses
+dist_rustlicense_DATA = rust/LICENSES/Apache-2.0.txt rust/LICENSES/MIT.txt rust/LICENSES/ISC.txt
+if LEGACY_RNG
+dist_rustlicense_DATA += rust/LICENSES/Unlicense.txt
+else
+dist_rustlicense_DATA += rust/LICENSES/LicenseRef-Xoshiro-Public-Domain.txt
+endif
 
 # Cargo's staticlib link output enables cross-crate LTO. Both C libraries
 # consume the resulting PIC object directly.
@@ -158,9 +169,7 @@ DISTCLEANFILES = MyPaint-@LIBMYPAINT_API_PLATFORM_VERSION@.gir.files
 
 EXTRA_DIST = \
 	$(rust_sources) \
-	rust/LICENSE-APACHE \
-	rust/LICENSE-MIT \
-	rust/LICENSE-UNLICENSE \
+	rust/REUSE.toml \
 	xmake/rust.lua \
 	xmake.lua \
 	xmake/abi.lua \

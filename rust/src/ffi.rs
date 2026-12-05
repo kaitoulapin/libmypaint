@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
+// SPDX-FileCopyrightText: 2026 libmypaint contributors
+
+//! C entry points and translations between C data layouts and Rust types.
 
 mod blend;
 mod mapping;

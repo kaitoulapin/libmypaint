@@ -15,6 +15,13 @@ rule("mypaint.install")
         if has_config("glib") or has_config("gegl") then
             target:add("headerfiles", "glib/mypaint-brush.h", {prefixdir = path.join(publicdir, "glib")})
         end
+
+        local rng_license = has_config("legacy_rng") and "Unlicense.txt"
+                            or "LicenseRef-Xoshiro-Public-Domain.txt"
+        target:add("installfiles", "COPYING", {prefixdir = "share/libmypaint"})
+        target:add("installfiles", "rust/LICENSES/Apache-2.0.txt", "rust/LICENSES/MIT.txt",
+            "rust/LICENSES/ISC.txt", path.join("rust", "LICENSES", rng_license),
+            {prefixdir = "share/libmypaint/rust-licenses"})
     end)
 rule_end()
 
