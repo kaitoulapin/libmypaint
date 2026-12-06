@@ -3,6 +3,8 @@
 
 //! C entry points and translations between C data layouts and Rust types.
 
+#[cfg(not(test))]
+mod allocator;
 mod blend;
 mod color;
 mod dab;

@@ -49,7 +49,6 @@ rule("mypaint.pkgconfig")
         local template = target:extraconf("rules", "mypaint.pkgconfig", "template") or "libmypaint.pc.in"
         local pc = io.readfile(path.join(os.projectdir(), template)):gsub("@([%w_]+)@", vars)
         if target:name() == "mypaint" and target:is_static() then
-            pc = pc .. "Requires.private: json-c >= 0.11\n"
             local libs = {}
             if not target:is_plat("windows", "mingw") then
                 table.insert(libs, "-lm")

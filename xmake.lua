@@ -26,7 +26,7 @@ option_end()
 option("system_deps")
     set_default(false)
     set_showmenu(true)
-    set_description("Use target pkg-config packages for json-c and optional GLib")
+    set_description("Use target pkg-config packages for optional GLib")
 option_end()
 
 option("glib")
@@ -53,17 +53,10 @@ option("i18n")
     set_description("Build and install translations using the host's msgfmt")
 option_end()
 
-if has_config("system_deps") then
-    -- A native pkg-config build can start with an empty xmake cache, offline.
-    -- OpenMP and standalone libintl use recipes from xrepo when requested.
-    if not has_config("openmp") and (not has_config("i18n") or is_plat("linux")) then
-        set_policy("network.mode", "private")
-    end
-    add_requires("pkgconfig::json-c >=0.11", {alias = "json-c"})
-else
-    -- Darwin exports archive symbols from a dylib unless they are hidden.
-    local json_configs = is_plat("macosx") and {cflags = "-fvisibility=hidden"} or nil
-    add_requires("json-c 0.18", {system = false, configs = json_configs})
+-- Native builds use no xrepo packages unless an integration requests one.
+if not has_config("openmp") and (not has_config("i18n") or is_plat("linux"))
+    and (not has_config("glib") or has_config("system_deps") or has_config("gegl")) then
+    set_policy("network.mode", "private")
 end
 local with_glib = has_config("glib") or has_config("gegl")
 if with_glib then
@@ -89,11 +82,10 @@ target("mypaint")
     set_kind("$(kind)")
     set_basename("mypaint-2.0")
     add_rules("mypaint.abi", "mypaint.brushsettings", "mypaint.install", "mypaint.rust")
-    add_packages("json-c", {public = is_kind("static")})
     add_files("brushmodes.c", "fifo.c", "helpers.c", "operationqueue.c",
               "tilemap.c", "mypaint.c", "mypaint-brush.c",
               "mypaint-brush-settings.c", "mypaint-fixed-tiled-surface.c",
-              "mypaint-json.c", "mypaint-matrix.c", "mypaint-rectangle.c",
+              "mypaint-matrix.c", "mypaint-rectangle.c",
               "mypaint-surface.c", "mypaint-symmetry.c", "mypaint-tiled-surface.c")
     add_configfiles("xmake/config.h.xmake", {filename = "config.h", onlycopy = true})
     if not is_plat("windows", "mingw") then
@@ -127,10 +119,6 @@ target("mypaint")
             end
         end
         target:set("configdir", path.join(target:autogendir(), "include"))
-        -- The xrepo package exports include/, while upstream uses <json.h>.
-        if not has_config("system_deps") then
-            target:add("includedirs", path.join(target:pkg("json-c"):installdir(), "include", "json-c"))
-        end
     end)
     on_config(function (target)
         if has_config("lto") then

@@ -22,11 +22,11 @@ jobs:
         steps:
             - uses: actions/checkout@v4
             - run: rustup toolchain install --no-self-update
+            - run: cargo fetch --manifest-path rust/Cargo.toml --locked
             - name: "Install dependencies"
               run: |
                 sudo apt-get update
                 sudo apt-get install -y \
-                    libjson-c-dev \
                     intltool \
                     ${{ matrix.extraDeps }}
             - name: "Build"

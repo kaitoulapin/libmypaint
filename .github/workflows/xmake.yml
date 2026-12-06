@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install --no-self-update
+      - run: cargo fetch --manifest-path rust/Cargo.toml --locked
       - name: Check and export Rust source licenses
         if: runner.os == 'Linux'
         shell: bash
@@ -56,13 +57,13 @@ jobs:
         run: |
           rustup toolchain install --no-self-update
           rustup target add x86_64-pc-windows-gnu
+          cargo fetch --manifest-path rust/Cargo.toml --locked --target x86_64-pc-windows-gnu
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
           install: >-
             git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-xmake
-            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-json-c
       - name: Build and test with MinGW
         run: |
           set -e
@@ -79,10 +80,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install --no-self-update
+      - run: cargo fetch --manifest-path rust/Cargo.toml --locked
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: '3.1.2'
-      - run: sudo apt-get update && sudo apt-get install -y gettext libjson-c-dev libgegl-dev
+      - run: sudo apt-get update && sudo apt-get install -y gettext libgegl-dev
       - run: xmake f -y --system_deps=y --gegl=y --i18n=y --openmp=y
       - run: xmake
       - run: xmake test

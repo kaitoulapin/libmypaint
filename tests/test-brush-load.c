@@ -3,6 +3,7 @@
 
 #include "testutils.h"
 
+#include <math.h>
 #include <stddef.h> // For NULL
 
 int
@@ -90,12 +91,49 @@ test_invalid_containers(void *user_data)
     return expect_true(passed, "Malformed containers leave existing curves intact and later settings load");
 }
 
+static int
+test_preset_legacy_numbers(void *user_data)
+{
+    MyPaintBrush *brush = mypaint_brush_new();
+    if (!brush) return FALSE;
+    mypaint_brush_from_defaults(brush);
+
+    const char *input = "{\"version\":3,\"settings\":{"
+        "\"opaque\":{\"base_value\":-0,\"inputs\":{\"pressure\":[[-0,-0.0],[1,-0e0]]}},"
+        "\"hardness\":{\"base_value\":9999999999999999999999999,\"inputs\":{}}}}";
+    int passed = mypaint_brush_from_string(brush, input);
+    const float opacity = mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_OPAQUE);
+    passed &= opacity == 0.0f && !signbit(opacity);
+    const float hardness = mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_HARDNESS);
+    passed &= hardness == 0x1p64f;
+    float x, y;
+    mypaint_brush_get_mapping_point(brush, MYPAINT_BRUSH_SETTING_OPAQUE,
+                                    MYPAINT_BRUSH_INPUT_PRESSURE, 0, &x, &y);
+    passed &= x == 0.0f && !signbit(x) && y == 0.0f && signbit(y);
+
+    const char *legacy = "/* version 3 */ {'version':003, 'settings':{"
+        "'opaque':{'base_value':infinity,'inputs':{}},"
+        "'hardness':{'base_value':nan,'inputs':{}}}} /* trailing comment";
+    passed &= mypaint_brush_from_string(brush, legacy) != 0;
+    passed &= mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_OPAQUE) == INFINITY;
+    passed &= isnan(mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_HARDNESS));
+
+    const char *invalid_escape = "/* legacy */ {'version':3,'settings':{"
+        "'opaque':{'base_value':1,'inputs':{}}},'comment':'\\x21'}";
+    passed &= !mypaint_brush_from_string(brush, invalid_escape);
+    passed &= mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_OPAQUE) == INFINITY;
+
+    mypaint_brush_unref(brush);
+    return expect_true(passed, "Legacy presets preserve number spelling, saturation and signed zero");
+}
+
 int
 main(int argc, char **argv)
 {
     TestCase test_cases[] = {
         {"/brush/load/preset-overlay", test_preset_overlay, NULL},
         {"/brush/load/invalid-containers", test_invalid_containers, NULL},
+        {"/brush/load/legacy-numbers", test_preset_legacy_numbers, NULL},
 
         // Mostly or completely OK brushes.
         // Expect these to load with minimal warnings.

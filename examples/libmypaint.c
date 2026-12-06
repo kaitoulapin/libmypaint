@@ -13,7 +13,6 @@
 #include "mypaint-brush.c"
 #include "mypaint-brush-settings.c"
 #include "mypaint-fixed-tiled-surface.c"
-#include "mypaint-json.c"
 #include "mypaint-matrix.c"
 #include "mypaint-symmetry.c"
 #include "mypaint-surface.c"

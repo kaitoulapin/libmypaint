@@ -86,9 +86,9 @@ pkgconfig_DATA = libmypaint-@LIBMYPAINT_API_PLATFORM_VERSION@.pc
 
 ## libmypaint-@LIBMYPAINT_API_PLATFORM_VERSION@ ##
 
-AM_CFLAGS = $(JSON_CFLAGS) $(GLIB_CFLAGS) $(OPENMP_CFLAGS)
+AM_CFLAGS = $(GLIB_CFLAGS) $(OPENMP_CFLAGS)
 
-LIBS = $(JSON_LIBS) $(GLIB_LIBS) @LIBS@
+LIBS = $(GLIB_LIBS) @LIBS@
 
 lib_LTLIBRARIES = libmypaint-@LIBMYPAINT_API_PLATFORM_VERSION@.la
 
@@ -118,7 +118,6 @@ LIBMYPAINT_SOURCES = \
 	mypaint-brush.c					\
 	mypaint-brush-settings.c		\
 	mypaint-fixed-tiled-surface.c	\
-	mypaint-json.c				\
 	mypaint-matrix.c	\
 	mypaint-symmetry.c	\
 	mypaint-rectangle.c				\
@@ -133,13 +132,13 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LIBADD = rust-ffi.lo
 rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.rs \
 	rust/src/brush.rs rust/src/brush/color.rs rust/src/brush/dab.rs rust/src/brush/dynamics.rs rust/src/brush/geometry.rs \
 	rust/src/brush/indices.rs \
-	rust/src/brush/mapping.rs rust/src/brush/motion.rs rust/src/brush/preset.rs rust/src/brush/smudge.rs rust/src/brush/spacing.rs \
+	rust/src/brush/mapping.rs rust/src/brush/motion.rs rust/src/brush/preset.rs rust/src/brush/preset/json.rs rust/src/brush/smudge.rs rust/src/brush/spacing.rs \
 	rust/src/brush/stroke.rs \
 	rust/src/surface.rs rust/src/surface/blend.rs rust/src/surface/dab_mask.rs \
 	rust/src/surface/pigment.rs rust/src/surface/pigment/fast_pow.rs \
 	rust/src/surface/sampling.rs \
 	rust/src/rng.rs rust/src/rng/knuth.rs rust/src/rng/xoshiro256_plus.rs \
-	rust/src/ffi.rs rust/src/ffi/blend.rs rust/src/ffi/color.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
+	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/color.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
 	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs
 

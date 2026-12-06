@@ -203,17 +203,7 @@ if test "x$platform_win32" != "xyes"; then
   AC_SEARCH_LIBS([fabsf], [m], [], AC_MSG_ERROR([no fabsf]))
 fi
 
-## json-c ##
-PKG_CHECK_MODULES(JSON, json-c,
-                  have_json_c="yes", have_json_c="no")
-
-if test "x$have_json_c" = xno; then
-  AC_MSG_WARN([Could not find 'json-c', trying legacy 'json' instead])
-  PKG_CHECK_MODULES(JSON, json)
-  PKG_CONFIG_REQUIRES="json"
-else
-  PKG_CONFIG_REQUIRES="json-c"
-fi
+PKG_CONFIG_REQUIRES=""
 
 # Compile and link with the actual toolchains, without running target code.
 AC_MSG_CHECKING([whether Cargo can build libmypaint-rust for $RUST_TARGET])
@@ -222,23 +212,18 @@ AS_IF([RUSTC="$RUSTC" CARGO_BUILD_BUILD_DIR=conftest-rust \
        "$CARGO" rustc --manifest-path "$srcdir/rust/Cargo.toml" --locked --offline \
        --target-dir conftest-rust --target "$RUST_TARGET" --profile "$RUST_PROFILE" --lib $RNG_CARGO_FLAGS \
        -- -Crelocation-model=pic $RUST_ALIGNMENT_FLAGS --emit=obj >&AS_MESSAGE_LOG_FD 2>&1], [], [
-  AC_MSG_FAILURE([libmypaint-rust requires Rust 1.100.1 or later with Cargo and the target libraries for $RUST_TARGET])
+  AC_MSG_FAILURE([libmypaint-rust requires Rust 1.100.1 or later with the $RUST_TARGET target libraries and the locked Cargo dependencies. Run cargo fetch --manifest-path rust/Cargo.toml --locked from the source directory])
 ])
 rust_object=`find conftest-rust -type f -name 'libmypaint_rust-*.o'`
 AS_IF([test -f "$rust_object"], [], [AC_MSG_FAILURE([expected one libmypaint-rust object from Cargo])])
 save_LIBS=$LIBS
-save_CPPFLAGS=$CPPFLAGS
-# The Rust object also references the brush preset's C adapter and json-c.
-LIBS="$rust_object $JSON_LIBS $LIBS"
-CPPFLAGS="$CPPFLAGS $JSON_CFLAGS"
-AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include "$srcdir/mypaint-json.c"
-                                  extern void *rng_double_new(long);
+LIBS="$rust_object $LIBS"
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[extern void *rng_double_new(long);
                                   extern void rng_double_free(void *);]],
                                 [[rng_double_free(rng_double_new(0));]])],
   [AC_MSG_RESULT([yes])],
-  [AC_MSG_FAILURE([the Rust object and JSON adapter do not link with the C compiler; check CC, RUST_TARGET, and JSON_LIBS])])
+  [AC_MSG_FAILURE([the Rust object does not link with the C compiler; check CC and RUST_TARGET])])
 LIBS=$save_LIBS
-CPPFLAGS=$save_CPPFLAGS
 rm -rf conftest-rust
 
 ## Profiling ##

@@ -6,6 +6,8 @@
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_code)]
 
+extern crate alloc;
+
 mod brush;
 pub mod rng;
 mod surface;

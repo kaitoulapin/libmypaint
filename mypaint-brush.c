@@ -17,6 +17,7 @@
 #include <config.h>
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <math.h>
 #include <assert.h>
@@ -111,7 +112,7 @@ BRUSH_INTERNAL void mypaint_brush_mapping_set_point(BrushState *owner, size_t se
 BRUSH_INTERNAL void mypaint_brush_mapping_get_point(const BrushState *owner, size_t setting, size_t input,
                                                     size_t index, float *x, float *y);
 
-BRUSH_INTERNAL int mypaint_preset_load(BrushState *owner, const char *text);
+BRUSH_INTERNAL int mypaint_preset_load(BrushState *owner, const char *text, FILE *diagnostics);
 BRUSH_INTERNAL void mypaint_preset_defaults(BrushState *owner);
 
 #undef BRUSH_INTERNAL
@@ -583,7 +584,7 @@ prepare_and_draw_dab(MyPaintBrush *self, MyPaintSurface *surface, gboolean linea
 gboolean
 mypaint_brush_from_string(MyPaintBrush *self, const char *string)
 {
-    return mypaint_preset_load(self->dynamics.owner, string);
+    return mypaint_preset_load(self->dynamics.owner, string, stderr);
 }
 
 void

@@ -18,12 +18,12 @@ if ! command -v rustup >/dev/null; then
     rmdir "$installer_dir"
 fi
 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$RUST_TARGET"
+cargo fetch --manifest-path rust/Cargo.toml --locked --target "$RUST_TARGET"
 
 # Install dependencies
 echo "Prefix: $PKG_PREF"
 pacman --noconfirm -S --needed \
        base-devel \
-       ${PKG_PREFIX}-json-c \
        ${PKG_PREFIX}-glib2 \
        ${PKG_PREFIX}-gobject-introspection
 

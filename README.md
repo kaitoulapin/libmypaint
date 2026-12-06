@@ -13,26 +13,21 @@ The C library is licensed under the ISC license. [COPYING](./COPYING)
 
 To build from a Git checkout or source archive, install xmake 3.1.2 or newer,
 a C99 toolchain and Rust 1.100.1 or newer with Cargo. The default configuration
-builds the shared brush engine. On the first build, xmake fetches json-c 0.18
-and its build tools into its package cache. The brush settings and public enums
+builds the shared brush engine. Fetch the locked Rust dependencies before the
+first build. The brush settings and public enums
 come from `brushsettings.json` using xmake's built-in Lua and JSON support.
 Generated headers and intermediate files live in the build directory.
 
 ```sh
+cargo fetch --manifest-path rust/Cargo.toml --locked
 xmake f -y
 xmake
 xmake test
 xmake install -o ./build/stage
 ```
 
-For a native build with an existing json-c development package (0.11 or later)
-and pkg-config, use the following commands. The core can build offline with an empty
-xmake cache in this configuration. Use `PKG_CONFIG_PATH` for a custom package prefix.
-
-```sh
-xmake f -c --system_deps=y
-xmake
-```
+Core builds can run offline after Cargo has fetched the locked dependencies.
+Use `PKG_CONFIG_PATH` for a custom prefix when enabling optional native integrations.
 
 | Configuration | Effect |
 | --- | --- |
@@ -47,11 +42,12 @@ xmake
 
 Pass these options to `xmake f`. OpenMP and the standalone gettext runtime on
 non-Linux targets use xrepo recipes and may need an initial download. For cross
-builds, select the target platform, architecture and toolchain, and let xmake
-build json-c for that target. This example uses an installed MinGW-w64 toolchain.
+builds, select the target platform, architecture and toolchain. This example
+uses an installed MinGW-w64 toolchain.
 
 ```sh
 rustup target add x86_64-pc-windows-gnu
+cargo fetch --manifest-path rust/Cargo.toml --locked --target x86_64-pc-windows-gnu
 xmake f -c -p mingw -a x86_64 --mingw=/path/to/toolchain -y
 xmake
 ```
@@ -60,8 +56,8 @@ Run the test binaries on the target OS. Windows CI uses MinGW-w64, which support
 the C99 variable-length arrays in the tests. The pkg-config mode uses native packages.
 For a downstream C project, add the staged `lib/pkgconfig` directory to
 `PKG_CONFIG_PATH` and use `pkg-config --cflags --libs libmypaint-2.0`
-(or `libmypaint-gegl-2.0` for the adapter). For a static build, also expose
-the target's `json-c.pc` and use `pkg-config --static --libs libmypaint-2.0`.
+(or `libmypaint-gegl-2.0` for the adapter). For a static build, use
+`pkg-config --static --libs libmypaint-2.0`.
 
 ### C link-time optimization
 
@@ -95,11 +91,14 @@ Place new implementations in the corresponding module and add their source
 files to `rust_sources` in `Makefile.am` for Autotools and source tarballs.
 
 Both build systems use Cargo to compile the package for the C target and link
-its object into libmypaint. The package has no external dependencies and
-builds offline once the toolchain is installed. The repository pins Rust
+its object into libmypaint. The Rust parser uses serde_json for standard brush
+presets and jsontape for older syntax. Both build systems use the Cargo lockfile
+and run compilation offline. The repository pins Rust
 1.100.1 in `rust-toolchain.toml`. With rustup, run `rustup toolchain install`
 from the checkout or extracted source directory. For a build outside that
-directory, set `RUSTUP_TOOLCHAIN=1.100.1` in the build shell.
+directory, set `RUSTUP_TOOLCHAIN=1.100.1` in the build shell. Run
+`cargo fetch --manifest-path rust/Cargo.toml --locked` in the source directory
+before configuring with Autotools or building with xmake.
 Consumers link libmypaint normally. Run Rust unit tests with
 `cargo test --manifest-path rust/Cargo.toml --locked --offline`.
 
@@ -164,7 +163,6 @@ the xmake declarations alongside `configure.ac`.
 ## Autotools dependencies
 
 * All configurations and builds:
-  - [json-c](https://github.com/json-c/json-c/wiki) (>= 0.11)
   - C compiler, `make` and Rust 1.100.1 or newer with Cargo and the target libraries.
 * Most configurations (all except `--disable-introspection --without-glib`):
   - [GObject-Introspection](https://live.gnome.org/GObjectIntrospection)
@@ -183,7 +181,7 @@ On recent Debian-like systems, you can type the following
 to get started with a standard configuration:
 
     # apt install -y build-essential
-    # apt install -y libjson-c-dev libgirepository1.0-dev libglib2.0-dev
+    # apt install -y libgirepository1.0-dev libglib2.0-dev
 
 When building from git:
 
@@ -198,7 +196,7 @@ You might also try using your package manager:
 
 The following works on a minimal CentOS 7 installation:
 
-    # yum install -y gcc gobject-introspection-devel json-c-devel glib2-devel
+    # yum install -y gcc gobject-introspection-devel glib2-devel
 
 When building from git, you'll want to add:
 
@@ -212,7 +210,7 @@ You might also try your package manager:
 
 Works with a fresh OpenSUSE Tumbleweed Docker image:
 
-    # zypper install gcc13 gobject-introspection-devel libjson-c-devel glib2-devel
+    # zypper install gcc13 gobject-introspection-devel libglib2-devel
 
 When building from git:
 

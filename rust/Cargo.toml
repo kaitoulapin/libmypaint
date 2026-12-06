@@ -24,3 +24,7 @@ codegen-units = 1
 panic = "abort"
 lto = "fat"
 codegen-units = 1
+
+[dependencies]
+jsontape = { version = "0.1.4", default-features = false }
+serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "preserve_order", "float_roundtrip"] }

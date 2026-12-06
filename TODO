@@ -16,7 +16,6 @@
 
 - Allow to build minimal build with just a Makefile
   Check in the generated headers on changes to avoid Python dependency.
-  Make json-c dependency opt-in.
   Maybe include a "mypaint.c" file, which can be used to just drop code into project?
 
 - Tests and benchmarks suite.
