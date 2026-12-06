@@ -39,6 +39,7 @@ xmake
 | `--kind=static` | Build a static library. The default is shared. |
 | `-m debug` | Build with debug symbols and enable assertions in the library. |
 | `--legacy_rng=y` | Restore the original Knuth RNG sequence. The default is xoshiro256+. |
+| `--lto=y` | Enable full C LTO for the brush engine with GCC or Clang. |
 | `--glib=y` | Build GObject boxed types. Uses shared GLib from xrepo, or the installed `gobject-2.0` package with `--system_deps=y`. |
 | `--gegl=y` | Build the separate GEGL adapter and its test. Requires native `gegl-0.4` and `gobject-2.0` development packages from the same installation. Also enables GLib in the core. |
 | `--i18n=y` | Compile the translations in `po/LINGUAS` using the build host's `msgfmt`. Uses the target gettext runtime and installs catalogs under `share/locale`. |
@@ -61,6 +62,22 @@ For a downstream C project, add the staged `lib/pkgconfig` directory to
 `PKG_CONFIG_PATH` and use `pkg-config --cflags --libs libmypaint-2.0`
 (or `libmypaint-gegl-2.0` for the adapter). For a static build, also expose
 the target's `json-c.pc` and use `pkg-config --static --libs libmypaint-2.0`.
+
+### C link-time optimization
+
+C LTO is opt-in. With GCC, configure xmake with
+`xmake f -c -m release --toolchain=gcc --lto=y`.
+If Clang's default linker cannot link LLVM bitcode, use LLD.
+
+```sh
+xmake f -c -m release --toolchain=clang --lto=y --shflags=-fuse-ld=lld --ldflags=-fuse-ld=lld
+```
+
+For Autotools, use `./configure --enable-lto CFLAGS='-O3 -DNDEBUG'`.
+For Clang with LLD, add `CC='clang -fuse-ld=lld'`.
+Static LTO archives require a compatible archiver and a compatible final linker
+in the consumer build. Cargo performs Rust LTO separately and supplies a native
+object to the C linker.
 
 ### Internal Rust package
 

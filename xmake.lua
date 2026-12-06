@@ -17,6 +17,12 @@ option("legacy_rng")
     set_description("Use the original Knuth RNG sequence")
 option_end()
 
+option("lto")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Enable full link-time optimization for the C brush engine")
+option_end()
+
 option("system_deps")
     set_default(false)
     set_showmenu(true)
@@ -111,10 +117,24 @@ target("mypaint")
     end
     on_load(function (target)
         assert(target:is_static() or target:is_shared(), "choose --kind=static or --kind=shared")
+        if has_config("lto") then
+            target:add("cflags", "-flto", {force = true})
+            target:add("shflags", "-flto", {force = true})
+            target:add("ldflags", "-flto", {force = true, public = target:is_static()})
+            if is_mode("release") then
+                target:add("shflags", "-O3")
+                target:add("ldflags", "-O3", {public = target:is_static()})
+            end
+        end
         target:set("configdir", path.join(target:autogendir(), "include"))
         -- The xrepo package exports include/, while upstream uses <json.h>.
         if not has_config("system_deps") then
             target:add("includedirs", path.join(target:pkg("json-c"):installdir(), "include", "json-c"))
+        end
+    end)
+    on_config(function (target)
+        if has_config("lto") then
+            assert(target:has_tool("cc", "gcc", "clang"), "C LTO requires GCC or Clang")
         end
     end)
 target_end()

@@ -174,6 +174,19 @@ AS_IF([test "x$enable_debug" = xyes],
   [RUST_PROFILE=release])
 AC_SUBST([RUST_PROFILE])
 
+AC_ARG_ENABLE([lto],
+  [AS_HELP_STRING([--enable-lto], [enable full link-time optimization for C])],
+  [AS_CASE([$enableval], [yes|no], [], [AC_MSG_ERROR([--enable-lto takes yes or no])])],
+  [enable_lto=no])
+AS_IF([test "$enable_lto" = yes], [
+  CFLAGS="$CFLAGS -flto"
+  LDFLAGS="$LDFLAGS -flto"
+  AC_MSG_CHECKING([whether the C compiler and linker support -flto])
+  AC_LINK_IFELSE([AC_LANG_PROGRAM([], [])],
+    [AC_MSG_RESULT([yes])],
+    [AC_MSG_FAILURE([C LTO requires a compiler and linker that support -flto (for example, CC='clang -fuse-ld=lld')])])
+])
+
 # Compile and link with the actual toolchains, without running target code.
 AC_MSG_CHECKING([whether Cargo can build libmypaint-rust for $RUST_TARGET])
 rm -rf conftest-rust
