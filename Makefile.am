@@ -118,6 +118,7 @@ LIBMYPAINT_SOURCES = \
 	mypaint-brush.c					\
 	mypaint-brush-settings.c		\
 	mypaint-fixed-tiled-surface.c	\
+	mypaint-json.c				\
 	mypaint-matrix.c	\
 	mypaint-symmetry.c	\
 	mypaint-rectangle.c				\

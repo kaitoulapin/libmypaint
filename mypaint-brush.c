@@ -17,7 +17,6 @@
 #include <config.h>
 
 #include <stdlib.h>
-#include <stdio.h>
 #include <string.h>
 #include <math.h>
 #include <assert.h>
@@ -31,8 +30,6 @@
 
 #include "mypaint-brush-settings.h"
 #include "helpers.h"
-
-#include <json.h>
 
 /* Named indices for the smudge bucket arrays */
 enum {
@@ -116,12 +113,6 @@ BRUSH_INTERNAL void mypaint_brush_mapping_get_point(const BrushState *owner, siz
 
 BRUSH_INTERNAL int mypaint_preset_load(BrushState *owner, const char *text);
 BRUSH_INTERNAL void mypaint_preset_defaults(BrushState *owner);
-
-typedef int (*JsonPropertyVisitor)(void *context, const char *name, json_object *value);
-BRUSH_INTERNAL void mypaint_json_visit(json_object *object, void *context, JsonPropertyVisitor visit);
-BRUSH_INTERNAL size_t mypaint_json_array_len(json_object *object);
-BRUSH_INTERNAL int mypaint_json_mapping_point(json_object *array, size_t index, float point[2]);
-BRUSH_INTERNAL FILE *mypaint_json_stderr(void);
 
 #undef BRUSH_INTERNAL
 
@@ -588,38 +579,6 @@ prepare_and_draw_dab(MyPaintBrush *self, MyPaintSurface *surface, gboolean linea
                              &surface->draw_dab, x, y, pressure, xtilt, ytilt, dtime,
                              viewzoom, viewrotation, barrel_rotation, linear);
   }
-
-/* Adapt the json-c iteration macro and array index types across versions. */
-void
-mypaint_json_visit(json_object *object, void *context, JsonPropertyVisitor visit)
-{
-    json_object_object_foreach(object, name, value) {
-        if (!visit(context, name, value)) break;
-    }
-}
-
-size_t
-mypaint_json_array_len(json_object *object)
-{
-    if (!json_object_is_type(object, json_type_array)) return (size_t)-1;
-    return json_object_array_length(object);
-}
-
-int
-mypaint_json_mapping_point(json_object *array, size_t index, float point[2])
-{
-    json_object *entry = json_object_array_get_idx(array, index);
-    if (!json_object_is_type(entry, json_type_array)) return FALSE;
-    point[0] = json_object_get_double(json_object_array_get_idx(entry, 0));
-    point[1] = json_object_get_double(json_object_array_get_idx(entry, 1));
-    return TRUE;
-}
-
-FILE *
-mypaint_json_stderr(void)
-{
-    return stderr;
-}
 
 gboolean
 mypaint_brush_from_string(MyPaintBrush *self, const char *string)

@@ -203,6 +203,18 @@ if test "x$platform_win32" != "xyes"; then
   AC_SEARCH_LIBS([fabsf], [m], [], AC_MSG_ERROR([no fabsf]))
 fi
 
+## json-c ##
+PKG_CHECK_MODULES(JSON, json-c,
+                  have_json_c="yes", have_json_c="no")
+
+if test "x$have_json_c" = xno; then
+  AC_MSG_WARN([Could not find 'json-c', trying legacy 'json' instead])
+  PKG_CHECK_MODULES(JSON, json)
+  PKG_CONFIG_REQUIRES="json"
+else
+  PKG_CONFIG_REQUIRES="json-c"
+fi
+
 # Compile and link with the actual toolchains, without running target code.
 AC_MSG_CHECKING([whether Cargo can build libmypaint-rust for $RUST_TARGET])
 rm -rf conftest-rust
@@ -215,13 +227,18 @@ AS_IF([RUSTC="$RUSTC" CARGO_BUILD_BUILD_DIR=conftest-rust \
 rust_object=`find conftest-rust -type f -name 'libmypaint_rust-*.o'`
 AS_IF([test -f "$rust_object"], [], [AC_MSG_FAILURE([expected one libmypaint-rust object from Cargo])])
 save_LIBS=$LIBS
-LIBS="$rust_object $LIBS"
-AC_LINK_IFELSE([AC_LANG_PROGRAM([[extern void *rng_double_new(long);
+save_CPPFLAGS=$CPPFLAGS
+# The Rust object also references the brush preset's C adapter and json-c.
+LIBS="$rust_object $JSON_LIBS $LIBS"
+CPPFLAGS="$CPPFLAGS $JSON_CFLAGS"
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include "$srcdir/mypaint-json.c"
+                                  extern void *rng_double_new(long);
                                   extern void rng_double_free(void *);]],
                                 [[rng_double_free(rng_double_new(0));]])],
   [AC_MSG_RESULT([yes])],
-  [AC_MSG_FAILURE([the Rust object does not link with the C compiler; check CC and RUST_TARGET])])
+  [AC_MSG_FAILURE([the Rust object and JSON adapter do not link with the C compiler; check CC, RUST_TARGET, and JSON_LIBS])])
 LIBS=$save_LIBS
+CPPFLAGS=$save_CPPFLAGS
 rm -rf conftest-rust
 
 ## Profiling ##
@@ -237,9 +254,6 @@ if eval "test x$enable_profiling = xyes"; then
 else
   AC_MSG_RESULT([no])
 fi
-
-## Variables for pkg-config file ##
-PKG_CONFIG_REQUIRES=""
 
 ## OpenMP ##
 AC_ARG_ENABLE(openmp,
@@ -286,21 +300,6 @@ breathe.exception.BreatheError" 2> /dev/null],
 fi
 AM_CONDITIONAL(ENABLE_DOCS,
                test "x$DOXYGEN" != "x" && test "x$SPHINX_BUILD" != "x")
-
-## json-c ##
-PKG_CHECK_MODULES(JSON, json-c,
-                  have_json_c="yes", have_json_c="no")
-
-if test "x$have_json_c" = xno; then
-  AC_MSG_WARN([Could not find 'json-c', trying legacy 'json' instead])
-  PKG_CHECK_MODULES(JSON, json)
-  PKG_CONFIG_REQUIRES="json"
-else
-  PKG_CONFIG_REQUIRES="json-c"
-fi
-
-AC_SUBST(JSON_LIBS)
-AC_SUBST(JSON_CFLAGS)
 
 ## Additional compile flags ##
 
