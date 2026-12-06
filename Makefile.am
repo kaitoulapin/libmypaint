@@ -133,7 +133,7 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LIBADD = rust-ffi.lo
 
 rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.rs \
 	rust/src/brush.rs rust/src/brush/color.rs rust/src/brush/geometry.rs \
-	rust/src/brush/mapping.rs rust/src/brush/smudge.rs rust/src/brush/spacing.rs \
+	rust/src/brush/mapping.rs rust/src/brush/motion.rs rust/src/brush/smudge.rs rust/src/brush/spacing.rs \
 	rust/src/brush/stroke.rs \
 	rust/src/surface.rs rust/src/surface/blend.rs rust/src/surface/dab_mask.rs \
 	rust/src/surface/pigment.rs rust/src/surface/pigment/fast_pow.rs \

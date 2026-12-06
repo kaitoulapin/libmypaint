@@ -36,10 +36,6 @@
 
 #include <json.h>
 
-// Internal Rust entry point for evaluating all settings against one input vector.
-void mypaint_mapping_calculate_many(MyPaintMapping *const *mappings, float *values,
-                                   size_t count, const float *inputs);
-
 #ifdef _MSC_VER
 #if _MSC_VER < 1700     // Visual Studio 2012 and later has isfinite and roundf
   #include <float.h>
@@ -81,6 +77,11 @@ typedef struct {
 __attribute__((visibility("hidden")))
 #endif
 BrushBaseRadius mypaint_brush_base_radius(float radius_log);
+
+typedef struct {
+    float offset_setting, direction_setting;
+    float offset_time, direction_time;
+} MotionFilterTimes;
 
 /* The Brush class stores two things:
    b) settings: constant during a stroke (eg. size, spacing, dynamics, color selected by the user)
@@ -146,6 +147,8 @@ struct MyPaintBrush {
     float viewzoom_input_zoom;
     float viewzoom_input;
     gboolean viewzoom_input_valid;
+    float tracking_noise, slow_tracking;
+    MotionFilterTimes motion_filter_times;
 
     gboolean reset_requested;
     json_object *brush_json;
@@ -245,6 +248,9 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
     self->base_radius = mypaint_brush_base_radius(BASEVAL(self, RADIUS_LOGARITHMIC));
     self->pressure_gain = expf(BASEVAL(self, PRESSURE_GAIN_LOG));
     self->viewzoom_input_valid = FALSE;
+    self->tracking_noise = BASEVAL(self, TRACKING_NOISE);
+    self->slow_tracking = BASEVAL(self, SLOW_TRACKING);
+    self->motion_filter_times = (MotionFilterTimes){NAN, NAN, 0.0f, 0.0f};
     self->rng = rng_double_new(1000);
     self->random_input = 0;
     self->print_inputs = FALSE;
@@ -364,6 +370,10 @@ mypaint_brush_set_base_value(MyPaintBrush *self, MyPaintBrushSetting id, float v
         self->viewzoom_input_valid = FALSE;
     } else if (id == MYPAINT_BRUSH_SETTING_PRESSURE_GAIN_LOG) {
         self->pressure_gain = expf(value);
+    } else if (id == MYPAINT_BRUSH_SETTING_TRACKING_NOISE) {
+        self->tracking_noise = value;
+    } else if (id == MYPAINT_BRUSH_SETTING_SLOW_TRACKING) {
+        self->slow_tracking = value;
     }
     if (id == MYPAINT_BRUSH_SETTING_COLOR_H ||
         id == MYPAINT_BRUSH_SETTING_COLOR_S ||
@@ -574,7 +584,7 @@ int mypaint_brush_get_max_smudge_bucket_used(const MyPaintBrush* self)
 }
 
   // returns the fraction still left after t seconds
-  float exp_decay (float T_const, float t)
+  static inline float decay (float T_const, float t)
   {
     // the argument might not make mathematical sense (whatever.)
     if (T_const <= 0.001) {
@@ -583,6 +593,11 @@ int mypaint_brush_get_max_smudge_bucket_used(const MyPaintBrush* self)
 
     const float arg = -t / T_const;
     return expf(arg);
+  }
+
+  float exp_decay (float T_const, float t)
+  {
+    return decay(T_const, t);
   }
 
 
@@ -739,7 +754,55 @@ void print_inputs(MyPaintBrush *self, float* inputs)
   // practice this only matters if there are some highly nonlinear
   // mappings in critical places or extremely few events per second.
   //
-  // note: parameters are is dx/ddab, ..., dtime/ddab (dab is the number, 5.0 = 5th dab)
+  typedef struct {
+    Offsets position, displacement, velocity;
+    float zoom, seconds, dabs, base_radius;
+  } MotionFilterStep;
+
+  typedef struct {
+    float *position, *velocity, *slow_speed, *direction, *direction_angle;
+    MotionFilterStep step;
+  } MotionFilterFrame;
+
+  // Rust borrows these pairs of adjacent floats directly from the state array.
+  typedef char MotionFilterStateLayout[
+    MYPAINT_BRUSH_STATE_ACTUAL_Y == MYPAINT_BRUSH_STATE_ACTUAL_X + 1 &&
+    MYPAINT_BRUSH_STATE_NORM_DY_SLOW == MYPAINT_BRUSH_STATE_NORM_DX_SLOW + 1 &&
+    MYPAINT_BRUSH_STATE_NORM_SPEED2_SLOW == MYPAINT_BRUSH_STATE_NORM_SPEED1_SLOW + 1 &&
+    MYPAINT_BRUSH_STATE_DIRECTION_DY == MYPAINT_BRUSH_STATE_DIRECTION_DX + 1 &&
+    MYPAINT_BRUSH_STATE_DIRECTION_ANGLE_DY == MYPAINT_BRUSH_STATE_DIRECTION_ANGLE_DX + 1
+    ? 1 : -1];
+
+  typedef struct {
+    size_t tracking, speed[2], offset, direction;
+  } MotionSettingIndices;
+
+#if defined(__GNUC__) && !defined(_WIN32)
+  __attribute__((visibility("hidden")))
+#endif
+  float mypaint_evaluate_settings_and_filter_motion(MyPaintMapping *const *mappings,
+      float *values, size_t count, const float *inputs, const MotionFilterFrame *frame,
+      MotionFilterTimes *times, const MotionSettingIndices *indices);
+
+  static inline float evaluate_settings_and_filter_motion(MyPaintBrush *self,
+      const float *inputs, MotionFilterStep step)
+  {
+    const MotionFilterFrame frame = {
+      &STATE(self, ACTUAL_X), &STATE(self, NORM_DX_SLOW), &STATE(self, NORM_SPEED1_SLOW),
+      &STATE(self, DIRECTION_DX), &STATE(self, DIRECTION_ANGLE_DX),
+      step,
+    };
+    static const MotionSettingIndices indices = {
+      MYPAINT_BRUSH_SETTING_SLOW_TRACKING_PER_DAB,
+      {MYPAINT_BRUSH_SETTING_SPEED1_SLOWNESS, MYPAINT_BRUSH_SETTING_SPEED2_SLOWNESS},
+      MYPAINT_BRUSH_SETTING_OFFSET_BY_SPEED_SLOWNESS, MYPAINT_BRUSH_SETTING_DIRECTION_FILTER,
+    };
+    return mypaint_evaluate_settings_and_filter_motion(self->settings,
+        self->settings_value, MYPAINT_BRUSH_SETTINGS_COUNT, inputs,
+        &frame, &self->motion_filter_times, &indices);
+  }
+
+  // Step amounts describe the motion between the current position and the next dab or event.
   void update_states_and_setting_values (MyPaintBrush *self, float step_ddab, float step_dx, float step_dy, float step_dpressure, float step_declination, float step_ascension, float step_dtime, float step_viewzoom, float step_viewrotation, float step_declinationx, float step_declinationy, float step_barrel_rotation)
   {
     if (step_dtime < 0.0) {
@@ -766,12 +829,19 @@ void print_inputs(MyPaintBrush *self, float* inputs)
     { // Gridmap state update
         const float x = STATE(self, ACTUAL_X);
         const float y = STATE(self, ACTUAL_Y);
-        const float scale = expf(SETTING(self, GRIDMAP_SCALE));
+        const float scale_log = SETTING(self, GRIDMAP_SCALE);
+        const float scale = scale_log == 0.0f ? 1.0f : expf(scale_log);
         const float scale_x = SETTING(self, GRIDMAP_SCALE_X);
         const float scale_y = SETTING(self, GRIDMAP_SCALE_Y);
         const float scaled_size = scale * GRID_SIZE;
-        STATE(self, GRIDMAP_X) = mod_arith(fabsf(x * scale_x), scaled_size) / scaled_size * GRID_SIZE;
-        STATE(self, GRIDMAP_Y) = mod_arith(fabsf(y * scale_y), scaled_size) / scaled_size * GRID_SIZE;
+        const float abs_x = fabsf(x * scale_x);
+        const float abs_y = fabsf(y * scale_y);
+        const gboolean finite_size = isfinite(scaled_size);
+        // Coordinates inside the first tile have a zero wrap count.
+        const float wrapped_x = finite_size && abs_x < scaled_size ? abs_x : mod_arith(abs_x, scaled_size);
+        const float wrapped_y = finite_size && abs_y < scaled_size ? abs_y : mod_arith(abs_y, scaled_size);
+        STATE(self, GRIDMAP_X) = wrapped_x / scaled_size * GRID_SIZE;
+        STATE(self, GRIDMAP_Y) = wrapped_y / scaled_size * GRID_SIZE;
         if (x < 0.0) {
             STATE(self, GRIDMAP_X) = GRID_SIZE - STATE(self, GRIDMAP_X);
         }
@@ -803,14 +873,6 @@ void print_inputs(MyPaintBrush *self, float* inputs)
     }
 
     // now follows input handling
-
-    //adjust speed with viewzoom
-    const float norm_dx = step_dx / step_dtime * STATE(self, VIEWZOOM);
-    const float norm_dy = step_dy / step_dtime * STATE(self, VIEWZOOM);
-
-    const float norm_speed = hypotf(norm_dx, norm_dy);
-    //norm_dist should relate to brush size, whereas norm_speed should not
-    const float norm_dist = hypotf(step_dx / step_dtime / base_radius, step_dy / step_dtime / base_radius) * step_dtime;
 
     float inputs[MYPAINT_BRUSH_INPUTS_COUNT];
 
@@ -857,63 +919,18 @@ void print_inputs(MyPaintBrush *self, float* inputs)
         print_inputs(self, inputs);
     }
 
-    mypaint_mapping_calculate_many(self->settings, self->settings_value,
-                                   MYPAINT_BRUSH_SETTINGS_COUNT, inputs);
+    const MotionFilterStep motion = {
+      {STATE(self, X), STATE(self, Y)}, {step_dx, step_dy}, {step_dx / step_dtime, step_dy / step_dtime},
+      STATE(self, VIEWZOOM), step_dtime, step_ddab, base_radius,
+    };
+    const float norm_dist = evaluate_settings_and_filter_motion(self, inputs, motion);
 
     STATE(self, DABS_PER_BASIC_RADIUS) = SETTING(self, DABS_PER_BASIC_RADIUS);
     STATE(self, DABS_PER_ACTUAL_RADIUS) = SETTING(self, DABS_PER_ACTUAL_RADIUS);
     STATE(self, DABS_PER_SECOND) = SETTING(self, DABS_PER_SECOND);
 
-    {
-      const float fac = 1.0 - exp_decay(SETTING(self, SLOW_TRACKING_PER_DAB), step_ddab);
-      STATE(self, ACTUAL_X) += (STATE(self, X) - STATE(self, ACTUAL_X)) * fac;
-      STATE(self, ACTUAL_Y) += (STATE(self, Y) - STATE(self, ACTUAL_Y)) * fac;
-    }
-
-    { // slow speed
-      const float fac1 = 1.0 - exp_decay(SETTING(self, SPEED1_SLOWNESS), step_dtime);
-      STATE(self, NORM_SPEED1_SLOW) += (norm_speed - STATE(self, NORM_SPEED1_SLOW)) * fac1;
-      const float fac2 = 1.0 - exp_decay (SETTING(self, SPEED2_SLOWNESS), step_dtime);
-      STATE(self, NORM_SPEED2_SLOW) += (norm_speed - STATE(self, NORM_SPEED2_SLOW)) * fac2;
-    }
-
-    { // slow speed, but as vector this time
-      float time_constant = expf(SETTING(self, OFFSET_BY_SPEED_SLOWNESS)*0.01)-1.0;
-      // Workaround for a bug that happens mainly on Windows, causing
-      // individual dabs to be placed far far away. Using the speed
-      // with zero filtering is just asking for trouble anyway.
-      if (time_constant < 0.002) time_constant = 0.002;
-      const float fac = 1.0 - exp_decay (time_constant, step_dtime);
-      STATE(self, NORM_DX_SLOW) += (norm_dx - STATE(self, NORM_DX_SLOW)) * fac;
-      STATE(self, NORM_DY_SLOW) += (norm_dy - STATE(self, NORM_DY_SLOW)) * fac;
-    }
-
-    { // orientation (similar lowpass filter as above, but use dabtime instead of wallclock time)
-      // adjust speed with viewzoom
-      float dx = step_dx * STATE(self, VIEWZOOM);
-      float dy = step_dy * STATE(self, VIEWZOOM);
-
-      const float step_in_dabtime = hypotf(dx, dy);
-      const float fac = 1.0 - exp_decay(expf(SETTING(self, DIRECTION_FILTER) * 0.5) - 1.0, step_in_dabtime);
-
-      const float dx_old = STATE(self, DIRECTION_DX);
-      const float dy_old = STATE(self, DIRECTION_DY);
-
-      // 360 Direction
-      STATE(self, DIRECTION_ANGLE_DX) += (dx - STATE(self, DIRECTION_ANGLE_DX)) * fac;
-      STATE(self, DIRECTION_ANGLE_DY) += (dy - STATE(self, DIRECTION_ANGLE_DY)) * fac;
-
-      // use the opposite speed vector if it is closer (we don't care about 180 degree turns)
-      if (SQR(dx_old-dx) + SQR(dy_old-dy) > SQR(dx_old-(-dx)) + SQR(dy_old-(-dy))) {
-        dx = -dx;
-        dy = -dy;
-      }
-      STATE(self, DIRECTION_DX) += (dx - STATE(self, DIRECTION_DX)) * fac;
-      STATE(self, DIRECTION_DY) += (dy - STATE(self, DIRECTION_DY)) * fac;
-    }
-
     { // custom input
-      const float fac = 1.0 - exp_decay (SETTING(self, CUSTOM_INPUT_SLOWNESS), 0.1);
+      const float fac = 1.0 - decay(SETTING(self, CUSTOM_INPUT_SLOWNESS), 0.1);
       STATE(self, CUSTOM_INPUT) += (SETTING(self, CUSTOM_INPUT) - STATE(self, CUSTOM_INPUT)) * fac;
     }
 
@@ -1258,10 +1275,8 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
     { // calculate the actual "virtual" cursor position
 
       // noise first
-      if (BASEVAL(self, TRACKING_NOISE)) {
-        // OPTIMIZE: expf() called too often
-        const float base_radius = expf(BASEVAL(self, RADIUS_LOGARITHMIC));
-        const float noise = base_radius * BASEVAL(self, TRACKING_NOISE);
+      if (self->tracking_noise) {
+        const float noise = self->base_radius.unclamped * self->tracking_noise;
 
         if (noise > 0.001) {
           // we need to skip some length of input to make
@@ -1276,7 +1291,7 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
         }
       }
 
-      const float fac = 1.0 - exp_decay(BASEVAL(self, SLOW_TRACKING), 100.0 * dtime);
+      const float fac = 1.0 - decay(self->slow_tracking, 100.0 * dtime);
       x = STATE(self, X) + (x - STATE(self, X)) * fac;
       y = STATE(self, Y) + (y - STATE(self, Y)) * fac;
     }

@@ -16,7 +16,7 @@ unsafe extern "C" {
     fn sqrt(value: f64) -> f64;
 }
 
-struct Libm;
+pub(super) struct Libm;
 
 impl Math for Libm {
     #[inline]
