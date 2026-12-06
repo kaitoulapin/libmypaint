@@ -119,6 +119,10 @@ impl Dynamics {
         }
     }
 
+    pub(super) fn base_radius_log(&self) -> f32 {
+        self.base_radius.log
+    }
+
     fn position(&self) -> Point {
         Point {
             x: self.states[state::X],

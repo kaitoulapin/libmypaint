@@ -5,6 +5,7 @@
 
 mod blend;
 mod color;
+mod dab;
 mod dab_mask;
 mod dynamics;
 mod geometry;

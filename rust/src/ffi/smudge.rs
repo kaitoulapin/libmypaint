@@ -1,92 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-use crate::brush::smudge::{self, Bucket, Rgba};
-use core::{
-    ffi::{c_int, c_void},
-    mem::MaybeUninit,
-    ptr,
-};
+use crate::brush::smudge::{self, Rgba};
+use core::{ffi::c_int, ptr};
 
 unsafe extern "C" {
     fn powf(base: f32, exponent: f32) -> f32;
-    fn expf(value: f32) -> f32;
 }
-
-type GetColor = unsafe extern "C" fn(
-    surface: *mut c_void,
-    x: f32,
-    y: f32,
-    radius: f32,
-    r: *mut f32,
-    g: *mut f32,
-    b: *mut f32,
-    alpha: *mut f32,
-    paint: f32,
-);
 
 #[inline]
-fn power(base: f32, exponent: f32) -> f32 {
+pub(super) fn power(base: f32, exponent: f32) -> f32 {
     unsafe { powf(base, exponent) }
-}
-
-/// # Safety
-/// `bucket` addresses nine initialized floats in the C smudge-bucket layout.
-/// `surface` must be live and its sampling callback must initialize all outputs.
-/// `transparency` must remain readable across the callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_update_smudge(
-    bucket: *mut Bucket,
-    surface: *mut c_void,
-    get_color: GetColor,
-    x: f32,
-    y: f32,
-    radius: f32,
-    length: f32,
-    length_log: f32,
-    radius_log: f32,
-    transparency: *const f32,
-    legacy: c_int,
-    paint: f32,
-) -> c_int {
-    let pickup = smudge::pickup(unsafe { (*bucket).recentness }, length, length_log, power);
-    unsafe { (*bucket).recentness = pickup.recentness };
-    let sampled = if pickup.resample {
-        let radius = smudge::sample_radius(radius, unsafe { expf(radius_log) });
-        let mut rgba = MaybeUninit::<Rgba>::uninit();
-        let out = rgba.as_mut_ptr().cast::<f32>();
-        // A surface callback may inspect or update the brush. Do not keep a
-        // Rust reference to the bucket live across that call.
-        unsafe {
-            get_color(
-                surface,
-                x,
-                y,
-                radius,
-                out,
-                out.add(1),
-                out.add(2),
-                out.add(3),
-                if legacy != 0 { -1.0 } else { paint },
-            );
-        }
-        let rgba = unsafe { rgba.assume_init() };
-        if smudge::reject_sample(rgba[3], unsafe { transparency.read() }) {
-            return 1;
-        }
-        Some(rgba)
-    } else {
-        None
-    };
-    smudge::update(
-        unsafe { &mut *bucket },
-        sampled,
-        pickup.factor,
-        legacy != 0,
-        paint,
-        power,
-    );
-    0
 }
 
 /// # Safety

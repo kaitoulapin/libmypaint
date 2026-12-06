@@ -37,41 +37,36 @@
 #include <json.h>
 
 #ifdef _MSC_VER
-#if _MSC_VER < 1700     // Visual Studio 2012 and later has isfinite and roundf
+#if _MSC_VER < 1700     // Visual Studio 2012 and later has isfinite
   #include <float.h>
   static inline int    isfinite(double x) { return _finite(x); }
-  static inline float  roundf  (float  x) { return x >= 0.0f ? floorf(x + 0.5f) : ceilf(x - 0.5f); }
 #endif
 #endif
 
 // Conversion from radians to degrees
 #define DEGREES(x) (((x) / (2 * M_PI)) * 360.0)
 
-
 /* Named indices for the smudge bucket arrays */
 enum {
   SMUDGE_R, SMUDGE_G, SMUDGE_B, SMUDGE_A,
   PREV_COL_R, PREV_COL_G, PREV_COL_B, PREV_COL_A,
-  PREV_COL_RECENTNESS,
-  SMUDGE_BUCKET_SIZE
+  PREV_COL_RECENTNESS
 };
 
-typedef struct {
-    float red, green, blue;
-} DabColor;
-
-#if defined(__GNUC__) && !defined(_WIN32)
-__attribute__((visibility("hidden")))
-#endif
-DabColor mypaint_brush_base_color(float hue, float saturation, float value);
-
-typedef struct BrushDynamics BrushDynamics;
+typedef struct BrushState BrushState;
 
 typedef struct {
-    BrushDynamics *owner;
+    BrushState *owner;
     float *states;
-    const float *settings;
 } BrushDynamicsView;
+
+typedef struct {
+    float x, y;
+} Offsets;
+
+typedef struct {
+    int first, last;
+} BucketRange;
 
 typedef struct {
     double seconds;
@@ -112,19 +107,32 @@ typedef struct {
 #endif
 
 BRUSH_INTERNAL BrushDynamicsView mypaint_dynamics_new(size_t state_count, size_t setting_count,
-                                                     size_t input_count);
-BRUSH_INTERNAL void mypaint_dynamics_free(BrushDynamics *dynamics);
-BRUSH_INTERNAL void mypaint_dynamics_reset(BrushDynamics *dynamics);
-BRUSH_INTERNAL void mypaint_dynamics_base_changed(BrushDynamics *dynamics, size_t setting, float value);
-BRUSH_INTERNAL int mypaint_dynamics_move_cursor(BrushDynamics *dynamics, CursorEvent *event,
+                                                     size_t input_count, int bucket_count);
+BRUSH_INTERNAL void mypaint_dynamics_free(BrushState *dynamics);
+BRUSH_INTERNAL void mypaint_dynamics_reset(BrushState *dynamics);
+BRUSH_INTERNAL void mypaint_dynamics_base_changed(BrushState *dynamics, size_t setting, float value);
+BRUSH_INTERNAL int mypaint_dynamics_move_cursor(BrushState *dynamics, CursorEvent *event,
                                                int reset, RngDouble *rng);
-BRUSH_INTERNAL AdvanceResult mypaint_dynamics_advance(BrushDynamics *dynamics,
+BRUSH_INTERNAL AdvanceResult mypaint_dynamics_advance(BrushState *dynamics,
                                                      const StrokeEvent *event, double seconds_left,
                                                      float *partial_dabs, const StepContext *context);
-BRUSH_INTERNAL void mypaint_dynamics_update(BrushDynamics *dynamics, const StrokeStep *step,
+BRUSH_INTERNAL void mypaint_dynamics_update(BrushState *dynamics, const StrokeStep *step,
                                             const StepContext *context);
-BRUSH_INTERNAL float mypaint_dynamics_count(BrushDynamics *dynamics, float x, float y, float seconds);
+BRUSH_INTERNAL float mypaint_dynamics_count(BrushState *dynamics, float x, float y, float seconds);
 BRUSH_INTERNAL void mypaint_dynamics_print_inputs(const float *inputs, float rotation, float dab_angle);
+
+BRUSH_INTERNAL int mypaint_draw_brush_dab(BrushState *owner, MyPaintMapping *const *mappings,
+                                          RngDouble *rng, MyPaintSurface *surface,
+                                          MyPaintSurfaceGetColorFunction get_color,
+                                          const MyPaintSurfaceDrawDabFunction *draw, int linear);
+BRUSH_INTERNAL Offsets mypaint_brush_dab_offsets(const BrushState *owner, float base_radius, int flip);
+BRUSH_INTERNAL float *mypaint_brush_dab_bucket(BrushState *owner);
+BRUSH_INTERNAL float *mypaint_brush_dab_bucket_state(const BrushState *owner, int index);
+BRUSH_INTERNAL BucketRange mypaint_brush_dab_bucket_range(const BrushState *owner);
+BRUSH_INTERNAL int mypaint_brush_dab_update_smudge(const BrushState *owner, MyPaintSurface *surface,
+                                                  MyPaintSurfaceGetColorFunction get_color,
+                                                  float *bucket, float length, int x, int y,
+                                                  float radius, float legacy, float paint);
 
 #undef BRUSH_INTERNAL
 
@@ -155,15 +163,8 @@ struct MyPaintBrush {
     double stroke_total_painting_time;
     double stroke_current_idling_time;
 
-    // Rust owns the state and the live setting values read by the C renderer.
+    // Rust owns the simulation and dab state. C views the legacy stroke state.
     BrushDynamicsView dynamics;
-    // smudge bucket array: part of the state, but stored separately.
-    // Usually used for brushes with multiple offset dabs, where each
-    // dab is assigned its own bucket containing a smudge state.
-    float *smudge_buckets;
-    int num_buckets;
-    int min_bucket_used;
-    int max_bucket_used;
 
     double random_input;
     RngDouble * rng;
@@ -172,20 +173,16 @@ struct MyPaintBrush {
     // Most of settings will be constant (eg. only their base_value is used).
     MyPaintMapping * settings[MYPAINT_BRUSH_SETTINGS_COUNT];
 
-    DabColor base_color;
-    gboolean base_color_dirty;
-
     gboolean reset_requested;
     json_object *brush_json;
     int refcount;
 };
 
-/* Macros for accessing states and setting values
+/* Macros for accessing states and base settings
    Although macros are never nice, simple file-local macros are warranted
    here since it massively improves code readability.
 */
 #define STATE(self, state_name) ((self)->dynamics.states[MYPAINT_BRUSH_STATE_##state_name])
-#define SETTING(self, setting_name) ((self)->dynamics.settings[MYPAINT_BRUSH_SETTING_##setting_name])
 #define BASEVAL(self, setting_name) (mypaint_mapping_get_base_value((self)->settings[MYPAINT_BRUSH_SETTING_##setting_name]))
 
 #include "glib/mypaint-brush.c"
@@ -194,17 +191,6 @@ void
 brush_reset(MyPaintBrush *self)
 {
     mypaint_dynamics_reset(self->dynamics.owner);
-    // Clear smudge buckets
-    if (self->smudge_buckets) {
-      int min_index = self->min_bucket_used;
-      if (min_index != -1) {
-        int max_index = self->max_bucket_used;
-        size_t num_bytes = (max_index - min_index + 1) * sizeof(self->smudge_buckets[0]) * SMUDGE_BUCKET_SIZE;
-        memset(self->smudge_buckets + min_index, 0, num_bytes);
-        self->min_bucket_used = -1;
-        self->max_bucket_used = -1;
-      }
-    }
 }
 
 /**
@@ -236,34 +222,16 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
     }
 
     self->dynamics = mypaint_dynamics_new(MYPAINT_BRUSH_STATES_COUNT, MYPAINT_BRUSH_SETTINGS_COUNT,
-                                         MYPAINT_BRUSH_INPUTS_COUNT);
+                                         MYPAINT_BRUSH_INPUTS_COUNT, num_smudge_buckets);
     if (!self->dynamics.owner) {
       free(self);
       return NULL;
-    }
-
-    if (num_smudge_buckets > 0) {
-      float *bucket_array = malloc(num_smudge_buckets * SMUDGE_BUCKET_SIZE * sizeof(float));
-      if (!bucket_array) {
-        mypaint_dynamics_free(self->dynamics.owner);
-        free(self);
-        return NULL;
-      }
-      self->smudge_buckets = bucket_array;
-      self->num_buckets = num_smudge_buckets;
-      // Set up min/max to initialize (clear) the array in the call to brush_reset.
-      self->min_bucket_used = 0;
-      self->max_bucket_used = self->num_buckets - 1;
-    } else {
-      self->smudge_buckets = NULL;
-      self->num_buckets = 0;
     }
 
     self->refcount = 1;
     for (int i = 0; i < MYPAINT_BRUSH_SETTINGS_COUNT; i++) {
       self->settings[i] = mypaint_mapping_new(MYPAINT_BRUSH_INPUTS_COUNT);
     }
-    self->base_color_dirty = TRUE;
     self->rng = rng_double_new(1000);
     self->random_input = 0;
     self->print_inputs = FALSE;
@@ -293,7 +261,6 @@ brush_free(MyPaintBrush *self)
     }
 
     mypaint_dynamics_free(self->dynamics.owner);
-    free(self->smudge_buckets);
     free(self);
 }
 
@@ -379,11 +346,6 @@ mypaint_brush_set_base_value(MyPaintBrush *self, MyPaintBrushSetting id, float v
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
     mypaint_mapping_set_base_value(self->settings[id], value);
     mypaint_dynamics_base_changed(self->dynamics.owner, id, value);
-    if (id == MYPAINT_BRUSH_SETTING_COLOR_H ||
-        id == MYPAINT_BRUSH_SETTING_COLOR_S ||
-        id == MYPAINT_BRUSH_SETTING_COLOR_V) {
-        self->base_color_dirty = TRUE;
-    }
 }
 
 /**
@@ -513,8 +475,8 @@ mypaint_brush_set_smudge_bucket_state(
     float prev_r, float prev_g, float prev_b, float prev_a,
     float prev_color_recentness)
 {
-  if (self->num_buckets > bucket_index) {
-    float* bucket = &self->smudge_buckets[bucket_index];
+  float *bucket = mypaint_brush_dab_bucket_state(self->dynamics.owner, bucket_index);
+  if (bucket) {
     bucket[SMUDGE_R] = r;
     bucket[SMUDGE_G] = g;
     bucket[SMUDGE_B] = b;
@@ -545,8 +507,8 @@ mypaint_brush_get_smudge_bucket_state(
     float* prev_r, float* prev_g, float* prev_b, float* prev_a,
     float* prev_color_recentness)
 {
-  if (self->num_buckets > bucket_index) {
-    float* bucket = &self->smudge_buckets[bucket_index];
+  float *bucket = mypaint_brush_dab_bucket_state(self->dynamics.owner, bucket_index);
+  if (bucket) {
     *r = bucket[SMUDGE_R];
     *g = bucket[SMUDGE_G];
     *b = bucket[SMUDGE_B];
@@ -570,7 +532,7 @@ mypaint_brush_get_smudge_bucket_state(
  */
 int mypaint_brush_get_min_smudge_bucket_used(const MyPaintBrush* self)
 {
-  return self->min_bucket_used;
+  return mypaint_brush_dab_bucket_range(self->dynamics.owner).first;
 }
 
 /**
@@ -582,7 +544,7 @@ int mypaint_brush_get_min_smudge_bucket_used(const MyPaintBrush* self)
  */
 int mypaint_brush_get_max_smudge_bucket_used(const MyPaintBrush* self)
 {
-  return self->max_bucket_used;
+  return mypaint_brush_dab_bucket_range(self->dynamics.owner).last;
 }
 
   // returns the fraction still left after t seconds
@@ -604,82 +566,10 @@ int mypaint_brush_get_max_smudge_bucket_used(const MyPaintBrush* self)
                                 BASEVAL(self, SPEED2_GAMMA));
   }
 
-typedef struct {
-  float x;
-  float y;
-} Offsets;
-
-typedef struct {
-    Offsets offset;
-    Offsets direction;
-    float angle, angle_ascension, angle_view;
-    float mirror, mirror_ascension, mirror_view;
-    float angle_adjustment, log_multiplier, ascension, view_rotation;
-    int flip;
-} DirectionalOffsetSettings;
-
-typedef struct {
-    Offsets position;
-    float radius, opacity;
-} DabGeometry;
-
-typedef struct {
-    Offsets velocity;
-    float zoom, offset_by_speed, offset_by_random, radius_by_random, radius_log;
-} DabMotion;
-
-#if defined(__GNUC__) && !defined(_WIN32)
-__attribute__((visibility("hidden")))
-#endif
-Offsets mypaint_directional_offsets(const DirectionalOffsetSettings *settings, float base_radius);
-
-#if defined(__GNUC__) && !defined(_WIN32)
-__attribute__((visibility("hidden")))
-#endif
-void mypaint_prepare_dab_geometry(DabGeometry *dab, const DirectionalOffsetSettings *direction,
-                                  const DabMotion *motion, RngDouble *rng, float base_radius_log);
-
-typedef struct {
-    MyPaintSurface *surface;
-    MyPaintSurfaceDrawDabFunction draw;
-    float min_fadeout, snap;
-} DabDrawContext;
-
-#if defined(__GNUC__) && !defined(_WIN32)
-__attribute__((visibility("hidden")))
-#endif
-int mypaint_finalize_and_draw_dab(
-    const DabDrawContext *context,
-    float x, float y, float radius, float red, float green, float blue,
-    float opaque, float hardness, float softness, float eraser_target_alpha,
-    float ratio, float angle, float lock_alpha, float colorize,
-    float posterize, float posterize_num, float paint);
-
-static DirectionalOffsetSettings
-read_directional_offsets(const MyPaintBrush *self, int brush_flip)
-{
-    return (DirectionalOffsetSettings){
-        .offset = {SETTING(self, OFFSET_X), SETTING(self, OFFSET_Y)},
-        .direction = {STATE(self, DIRECTION_ANGLE_DX), STATE(self, DIRECTION_ANGLE_DY)},
-        .angle = SETTING(self, OFFSET_ANGLE),
-        .angle_ascension = SETTING(self, OFFSET_ANGLE_ASC),
-        .angle_view = SETTING(self, OFFSET_ANGLE_VIEW),
-        .mirror = SETTING(self, OFFSET_ANGLE_2),
-        .mirror_ascension = SETTING(self, OFFSET_ANGLE_2_ASC),
-        .mirror_view = SETTING(self, OFFSET_ANGLE_2_VIEW),
-        .angle_adjustment = SETTING(self, OFFSET_ANGLE_ADJ),
-        .log_multiplier = SETTING(self, OFFSET_MULTIPLIER),
-        .ascension = STATE(self, ASCENSION),
-        .view_rotation = STATE(self, VIEWROTATION),
-        .flip = brush_flip,
-    };
-}
-
 Offsets
 directional_offsets(const MyPaintBrush *self, float base_radius, int brush_flip)
 {
-    const DirectionalOffsetSettings direction = read_directional_offsets(self, brush_flip);
-    return mypaint_directional_offsets(&direction, base_radius);
+    return mypaint_brush_dab_offsets(self->dynamics.owner, base_radius, brush_flip);
 }
 
 void print_inputs(MyPaintBrush *self, float *inputs)
@@ -710,174 +600,26 @@ void update_states_and_setting_values(MyPaintBrush *self, float step_ddab, float
     mypaint_dynamics_update(self->dynamics.owner, &step, &context);
 }
 
-  float *fetch_smudge_bucket(MyPaintBrush *self) {
-    if (!self->smudge_buckets || !self->num_buckets) {
-      return &STATE(self, SMUDGE_RA);
-    }
-    const int bucket_index = CLAMP(roundf(SETTING(self, SMUDGE_BUCKET)), 0, self->num_buckets - 1);
-    if (self->min_bucket_used == -1 || self->min_bucket_used > bucket_index) {
-      self->min_bucket_used = bucket_index;
-    }
-    if (self->max_bucket_used < bucket_index) {
-      self->max_bucket_used = bucket_index;
-    }
-    return &self->smudge_buckets[bucket_index * SMUDGE_BUCKET_SIZE];
-  }
+float *fetch_smudge_bucket(MyPaintBrush *self)
+{
+    return mypaint_brush_dab_bucket(self->dynamics.owner);
+}
 
-  #if defined(__GNUC__) && !defined(_WIN32)
-  __attribute__((visibility("hidden")))
-  #endif
-  gboolean mypaint_update_smudge(
-      float *bucket, MyPaintSurface *surface, MyPaintSurfaceGetColorFunction get_color,
-      float x, float y, float radius,
-      float length, float length_log, float radius_log, const float *transparency,
-      gboolean legacy, float paint);
+gboolean
+update_smudge_color(const MyPaintBrush *self, MyPaintSurface *surface, float *bucket, float length,
+                    int px, int py, float radius, float legacy, float paint)
+{
+    return mypaint_brush_dab_update_smudge(self->dynamics.owner, surface,
+                                          mypaint_surface_get_color, bucket, length,
+                                          px, py, radius, legacy, paint);
+}
 
-  gboolean
-  update_smudge_color(
-      const MyPaintBrush *self, MyPaintSurface *surface, float *bucket, float length,
-      int px, int py, float radius, float legacy, float paint)
-  {
-      return mypaint_update_smudge(
-          bucket, surface, mypaint_surface_get_color, px, py, radius,
-          length, SETTING(self, SMUDGE_LENGTH_LOG),
-          SETTING(self, SMUDGE_RADIUS_LOG), &SETTING(self, SMUDGE_TRANSPARENCY),
-          legacy != 0.0f, paint);
-  }
-
-  float apply_smudge(const float *bucket, float amount, gboolean legacy, float paint,
-                     float *r, float *g, float *b);
-
-  #if defined(__GNUC__) && !defined(_WIN32)
-  __attribute__((visibility("hidden")))
-  #endif
-  void mypaint_apply_color_dynamics(float *r, float *g, float *b, gboolean linear,
-                                    gboolean use_hsv, gboolean use_hsl, float hue,
-                                    float hsv_saturation, float value, float lightness,
-                                    float hsl_saturation);
-
-  // Called only from stroke_to(). Calculate everything needed to
-  // draw the dab, then let the surface do the actual drawing.
-  //
-  // This is only gets called right after update_states_and_setting_values().
-  // Returns TRUE if the surface was modified.
-gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gboolean linear)
-  {
-    const float opaque_fac = SETTING(self, OPAQUE_MULTIPLY);
-    // ensure we don't get a positive result with two negative opaque values
-    float opaque = MAX(0.0, SETTING(self, OPAQUE));
-    opaque = CLAMP(opaque * opaque_fac, 0.0, 1.0);
-
-    const float opaque_linearize = BASEVAL(self, OPAQUE_LINEARIZE);
-
-    if (opaque_linearize) {
-      // OPTIMIZE: no need to recalculate this for each dab
-      float alpha, beta, alpha_dab, beta_dab;
-      float dabs_per_pixel;
-      // dabs_per_pixel is just estimated roughly, I didn't think hard
-      // about the case when the radius changes during the stroke
-      dabs_per_pixel = (STATE(self, DABS_PER_ACTUAL_RADIUS) + STATE(self, DABS_PER_BASIC_RADIUS)) * 2.0;
-
-      // the correction is probably not wanted if the dabs don't overlap
-      if (dabs_per_pixel < 1.0) dabs_per_pixel = 1.0;
-
-      // interpret the user-setting smoothly
-      dabs_per_pixel = 1.0 + opaque_linearize * (dabs_per_pixel-1.0);
-
-      // see doc/brushdab_saturation.png
-      //      beta = beta_dab^dabs_per_pixel
-      // <==> beta_dab = beta^(1/dabs_per_pixel)
-      alpha = opaque;
-      beta = 1.0-alpha;
-      beta_dab = powf(beta, 1.0/dabs_per_pixel);
-      alpha_dab = 1.0-beta_dab;
-      opaque = alpha_dab;
-    }
-
-    DabGeometry geometry = {
-        .position = {STATE(self, ACTUAL_X), STATE(self, ACTUAL_Y)},
-        .radius = STATE(self, ACTUAL_RADIUS),
-        .opacity = opaque,
-    };
-    const DirectionalOffsetSettings direction = read_directional_offsets(self, (int)STATE(self, FLIP));
-    const DabMotion motion = {
-        .velocity = {STATE(self, NORM_DX_SLOW), STATE(self, NORM_DY_SLOW)},
-        .zoom = STATE(self, VIEWZOOM),
-        .offset_by_speed = SETTING(self, OFFSET_BY_SPEED),
-        .offset_by_random = SETTING(self, OFFSET_BY_RANDOM),
-        .radius_by_random = SETTING(self, RADIUS_BY_RANDOM),
-        .radius_log = SETTING(self, RADIUS_LOGARITHMIC),
-    };
-    mypaint_prepare_dab_geometry(&geometry, &direction, &motion, self->rng,
-                                BASEVAL(self, RADIUS_LOGARITHMIC));
-
-    const float paint_factor = SETTING(self, PAINT_MODE);
-    const gboolean paint_setting_constant = mypaint_mapping_is_constant(self->settings[MYPAINT_BRUSH_SETTING_PAINT_MODE]);
-    const gboolean legacy_smudge = paint_factor <= 0.0 && paint_setting_constant;
-
-    // The initial color uses base settings, which stay fixed across most dabs.
-    if (self->base_color_dirty) {
-        self->base_color = mypaint_brush_base_color(
-            BASEVAL(self, COLOR_H), BASEVAL(self, COLOR_S), BASEVAL(self, COLOR_V));
-        self->base_color_dirty = FALSE;
-    }
-    DabColor color = self->base_color;
-
-    // update smudge color
-    const float smudge_length = SETTING(self, SMUDGE_LENGTH);
-    if (smudge_length < 1.0 && // default smudge length is 0.5, so the smudge factor is checked as well
-        (SETTING(self, SMUDGE) != 0.0 || !mypaint_mapping_is_constant(self->settings[MYPAINT_BRUSH_SETTING_SMUDGE]))) {
-        float* const bucket = fetch_smudge_bucket(self);
-        gboolean return_early = update_smudge_color(
-            self, surface, bucket, smudge_length, ROUND(geometry.position.x), ROUND(geometry.position.y),
-            geometry.radius, legacy_smudge, paint_factor);
-        if (return_early) {
-          return FALSE;
-        }
-    }
-
-    float eraser_target_alpha = 1.0;
-    const float smudge_value = SETTING(self, SMUDGE);
-
-    if (smudge_value > 0.0) {
-      float* const bucket = fetch_smudge_bucket(self);
-      eraser_target_alpha =
-          apply_smudge(bucket, smudge_value, legacy_smudge, paint_factor, &color.red, &color.green, &color.blue);
-    }
-
-    // eraser
-    if (SETTING(self, ERASER)) {
-      eraser_target_alpha *= (1.0-SETTING(self, ERASER));
-    }
-
-    const float hue = SETTING(self, CHANGE_COLOR_H);
-    const float hsv_saturation = SETTING(self, CHANGE_COLOR_HSV_S);
-    const float value = SETTING(self, CHANGE_COLOR_V);
-    const float lightness = SETTING(self, CHANGE_COLOR_L);
-    const float hsl_saturation = SETTING(self, CHANGE_COLOR_HSL_S);
-    const gboolean use_hsv = hue || hsv_saturation || value;
-    const gboolean use_hsl = lightness || hsl_saturation;
-    if (use_hsv || use_hsl) {
-      mypaint_apply_color_dynamics(&color.red, &color.green, &color.blue, linear, use_hsv, use_hsl,
-                                   hue, hsv_saturation, value, lightness, hsl_saturation);
-    }
-
-    const float dab_ratio = STATE(self, ACTUAL_ELLIPTICAL_DAB_RATIO);
-    const float dab_angle = STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE);
-    const float lock_alpha = SETTING(self, LOCK_ALPHA);
-    const float colorize = SETTING(self, COLORIZE);
-    const float posterize = SETTING(self, POSTERIZE);
-    const float posterize_num = SETTING(self, POSTERIZE_NUM);
-
-    assert(surface->draw_dab);
-    const DabDrawContext draw = {
-        surface, surface->draw_dab, SETTING(self, ANTI_ALIASING), SETTING(self, SNAP_TO_PIXEL),
-    };
-    return mypaint_finalize_and_draw_dab(
-        &draw, geometry.position.x, geometry.position.y, geometry.radius,
-        color.red, color.green, color.blue, geometry.opacity, SETTING(self, HARDNESS), SETTING(self, SOFTNESS),
-        eraser_target_alpha, dab_ratio, dab_angle, lock_alpha, colorize, posterize, posterize_num, paint_factor);
-  }
+gboolean
+prepare_and_draw_dab(MyPaintBrush *self, MyPaintSurface *surface, gboolean linear)
+{
+    return mypaint_draw_brush_dab(self->dynamics.owner, self->settings, self->rng, surface,
+                                  mypaint_surface_get_color, &surface->draw_dab, linear);
+}
 
   // How many dabs will be drawn between the current and the next (x, y, +dt) position?
   float count_dabs_to (MyPaintBrush *self, float x, float y, float dt)

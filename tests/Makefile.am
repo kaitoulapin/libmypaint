@@ -3,6 +3,7 @@ AM_CFLAGS = -DLIBMYPAINT_TESTING_ABS_TOP_SRCDIR='"@abs_top_srcdir@"'	\
 			-I$(srcdir)/..
 
 TESTS = \
+	test-brush-dab				\
 	test-brush-load				\
 	test-brush-persistence		\
 	test-details				\
