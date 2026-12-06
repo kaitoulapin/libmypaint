@@ -48,8 +48,6 @@ void mypaint_mapping_calculate_many(MyPaintMapping *const *mappings, float *valu
 #endif
 #endif
 
-// Conversion from degrees to radians
-#define RADIANS(x) ((x) * M_PI / 180.0)
 // Conversion from radians to degrees
 #define DEGREES(x) (((x) / (2 * M_PI)) * 360.0)
 
@@ -74,6 +72,11 @@ typedef struct {
 __attribute__((visibility("hidden")))
 #endif
 DabColor mypaint_brush_base_color(float hue, float saturation, float value);
+
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+float mypaint_spacing_base_radius(float radius_log);
 
 /* The Brush class stores two things:
    b) settings: constant during a stroke (eg. size, spacing, dynamics, color selected by the user)
@@ -134,6 +137,7 @@ struct MyPaintBrush {
     float speed_mapping_q[2];
     DabColor base_color;
     gboolean base_color_dirty;
+    float spacing_base_radius;
 
     gboolean reset_requested;
     json_object *brush_json;
@@ -230,6 +234,7 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
       self->settings[i] = mypaint_mapping_new(MYPAINT_BRUSH_INPUTS_COUNT);
     }
     self->base_color_dirty = TRUE;
+    self->spacing_base_radius = mypaint_spacing_base_radius(BASEVAL(self, RADIUS_LOGARITHMIC));
     self->rng = rng_double_new(1000);
     self->random_input = 0;
     self->print_inputs = FALSE;
@@ -344,6 +349,9 @@ mypaint_brush_set_base_value(MyPaintBrush *self, MyPaintBrushSetting id, float v
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
     mypaint_mapping_set_base_value(self->settings[id], value);
+    if (id == MYPAINT_BRUSH_SETTING_RADIUS_LOGARITHMIC) {
+        self->spacing_base_radius = mypaint_spacing_base_radius(value);
+    }
     if (id == MYPAINT_BRUSH_SETTING_COLOR_H ||
         id == MYPAINT_BRUSH_SETTING_COLOR_S ||
         id == MYPAINT_BRUSH_SETTING_COLOR_V) {
@@ -1085,41 +1093,29 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
         eraser_target_alpha, dab_ratio, dab_angle, lock_alpha, colorize, posterize, posterize_num, paint_factor);
   }
 
+  typedef struct {
+    float x, y;
+    float ellipse_ratio, ellipse_angle;
+    float dabs_per_actual_radius, dabs_per_base_radius, dabs_per_second;
+  } DabSpacing;
+
+#if defined(__GNUC__) && !defined(_WIN32)
+  __attribute__((visibility("hidden")))
+#endif
+  float mypaint_count_dabs(const DabSpacing *spacing, float *actual_radius,
+                           float x, float y, float seconds, float base_radius);
+
   // How many dabs will be drawn between the current and the next (x, y, +dt) position?
   float count_dabs_to (MyPaintBrush *self, float x, float y, float dt)
   {
-    const float base_radius_log = BASEVAL(self, RADIUS_LOGARITHMIC);
-    const float base_radius = CLAMP(expf(base_radius_log), ACTUAL_RADIUS_MIN, ACTUAL_RADIUS_MAX);
+    const DabSpacing spacing = {
+      STATE(self, X), STATE(self, Y),
+      STATE(self, ACTUAL_ELLIPTICAL_DAB_RATIO), STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE),
+      STATE(self, DABS_PER_ACTUAL_RADIUS), STATE(self, DABS_PER_BASIC_RADIUS), STATE(self, DABS_PER_SECOND),
+    };
 
-    if (STATE(self, ACTUAL_RADIUS) == 0.0) {
-      STATE(self, ACTUAL_RADIUS) = base_radius;
-    }
-
-    const float dx = x - STATE(self, X);
-    const float dy = y - STATE(self, Y);
-
-    float dist;
-
-    if (STATE(self, ACTUAL_ELLIPTICAL_DAB_RATIO) > 1.0) {
-      // code duplication, see calculate_rr in mypaint-tiled-surface.c
-      float angle_rad = RADIANS(STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE));
-      float cs = cos(angle_rad);
-      float sn = sin(angle_rad);
-      float yyr = (dy * cs - dx * sn) * STATE(self, ACTUAL_ELLIPTICAL_DAB_RATIO);
-      float xxr = dy * sn + dx * cs;
-      dist = sqrt(yyr * yyr + xxr * xxr);
-    } else {
-      dist = hypotf(dx, dy);
-    }
-
-    const float res1 = dist / STATE(self, ACTUAL_RADIUS) * STATE(self, DABS_PER_ACTUAL_RADIUS);
-    const float res2 = dist / base_radius * STATE(self, DABS_PER_BASIC_RADIUS);
-    const float res3 = dt * STATE(self, DABS_PER_SECOND);
-    //on first load if isnan the engine messes up and won't paint
-    //until you switch modes
-    float res4 = res1 + res2 + res3;
-    if (isnan(res4) || res4 < 0.0) { res4 = 0.0; }
-    return res4;
+    return mypaint_count_dabs(&spacing, &STATE(self, ACTUAL_RADIUS), x, y, dt,
+                             self->spacing_base_radius);
   }
 
   /**
@@ -1312,7 +1308,7 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
     {
       // "move" the brush to the current time (no more dab will happen)
       // Important to do this at least once every event, because
-      // brush_count_dabs_to depends on the radius and the radius can
+      // count_dabs_to depends on the radius and the radius can
       // depend on something that changes much faster than just every
       // dab.
       step_ddab = dabs_todo; // the step "moves" the brush by a fraction of one dab

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
 use crate::brush::geometry::{self, Dab, DirectionalOffsets, Math, Motion, Point};
+use crate::brush::spacing::{self, Spacing};
 use crate::rng::BrushRng;
 use core::ffi::{c_int, c_void};
 
@@ -10,6 +11,8 @@ unsafe extern "C" {
     fn atan2f(y: f32, x: f32) -> f32;
     fn sin(angle: f64) -> f64;
     fn cos(angle: f64) -> f64;
+    fn hypotf(x: f32, y: f32) -> f32;
+    fn sqrt(value: f64) -> f64;
 }
 
 struct Libm;
@@ -29,6 +32,40 @@ impl Math for Libm {
     fn sin_cos(angle: f64) -> (f64, f64) {
         unsafe { (sin(angle), cos(angle)) }
     }
+}
+
+impl spacing::Math for Libm {
+    #[inline]
+    fn hypot(x: f32, y: f32) -> f32 {
+        unsafe { hypotf(x, y) }
+    }
+
+    #[inline]
+    fn sqrt(value: f64) -> f64 {
+        unsafe { sqrt(value) }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mypaint_spacing_base_radius(radius_log: f32) -> f32 {
+    spacing::base_radius::<Libm>(radius_log)
+}
+
+/// # Safety
+/// Both pointers must be valid for the call. The radius must be initialized
+/// and exclusively accessible, and the spacing record must be initialized.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_count_dabs(
+    spacing: *const Spacing,
+    actual_radius: *mut f32,
+    x: f32,
+    y: f32,
+    seconds: f32,
+    base_radius: f32,
+) -> f32 {
+    let spacing = unsafe { &*spacing };
+    let actual_radius = unsafe { &mut *actual_radius };
+    spacing.count_to::<Libm>(Point { x, y }, seconds, base_radius, actual_radius)
 }
 
 /// # Safety

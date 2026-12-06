@@ -59,7 +59,7 @@ pub(crate) struct Motion {
 }
 
 #[inline]
-fn radians(degrees: f32) -> f32 {
+pub(super) fn radians(degrees: f32) -> f32 {
     (f64::from(degrees) * PI / 180.0) as f32
 }
 
