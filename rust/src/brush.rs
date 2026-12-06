@@ -10,6 +10,7 @@ pub(crate) mod geometry;
 pub(crate) mod indices;
 pub(crate) mod mapping;
 pub(crate) mod motion;
+pub(crate) mod preset;
 pub(crate) mod smudge;
 pub(crate) mod spacing;
 pub(crate) mod stroke;

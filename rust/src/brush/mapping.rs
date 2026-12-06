@@ -211,6 +211,17 @@ impl<P, S: DerefMut<Target = BrushCurves<P>>> BrushMappings<S> {
             .map_or(0, |curves| active_count(&curves.active))
     }
 
+    pub(crate) fn clear_curves(&mut self) {
+        // Keep the point buffers available when an application rebuilds a curve.
+        for curves in self.curves.iter_mut().flatten() {
+            for curve in &mut curves.inputs {
+                curve.len = 0;
+            }
+            curves.active.fill(0);
+        }
+        self.active.fill(0);
+    }
+
     #[inline]
     pub(crate) fn is_constant(&self, setting: usize) -> bool {
         let width = MASK_WIDTH;

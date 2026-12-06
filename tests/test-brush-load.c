@@ -25,10 +25,77 @@ test_brush_load_fails(void *user_data)
     return ! result;
 }
 
+static int
+test_preset_overlay(void *user_data)
+{
+    MyPaintBrush *brush = mypaint_brush_new();
+    if (!brush) return FALSE;
+    mypaint_brush_from_defaults(brush);
+
+    const char *relaxed = "{/* comment */ 'version':'3', 'settings':{"
+        "'opaque':{'base_value':false, 'base_value':'0.25',"
+        "'inputs':{'pressure':[[0,'0.125'],[1,true],],},},},}";
+    int passed = mypaint_brush_from_string(brush, relaxed);
+    passed &= mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_OPAQUE) == 0.25f;
+    passed &= mypaint_brush_get_mapping_n(brush, MYPAINT_BRUSH_SETTING_OPAQUE,
+                                         MYPAINT_BRUSH_INPUT_PRESSURE) == 2;
+    float x = -1.0f, y = -1.0f;
+    mypaint_brush_get_mapping_point(brush, MYPAINT_BRUSH_SETTING_OPAQUE,
+                                    MYPAINT_BRUSH_INPUT_PRESSURE, 0, &x, &y);
+    passed &= x == 0.0f && y == 0.125f;
+
+    const char *partial = "{\"version\":3,\"settings\":{"
+        "\"opaque\":{\"base_value\":0.5,\"inputs\":{\"random\":[[]]}},"
+        "\"hardness\":{\"base_value\":0.375,\"inputs\":{}}}}";
+    passed &= mypaint_brush_from_string(brush, partial) != 0;
+    passed &= mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_OPAQUE) == 0.5f;
+    passed &= mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_HARDNESS) == 0.375f;
+    passed &= mypaint_brush_get_mapping_n(brush, MYPAINT_BRUSH_SETTING_OPAQUE,
+                                         MYPAINT_BRUSH_INPUT_PRESSURE) == 2;
+
+    mypaint_brush_from_defaults(brush);
+    passed &= mypaint_brush_get_mapping_n(brush, MYPAINT_BRUSH_SETTING_OPAQUE,
+                                         MYPAINT_BRUSH_INPUT_PRESSURE) == 0;
+    passed &= mypaint_brush_get_mapping_n(brush, MYPAINT_BRUSH_SETTING_OPAQUE_MULTIPLY,
+                                         MYPAINT_BRUSH_INPUT_PRESSURE) == 2;
+    mypaint_brush_unref(brush);
+    return expect_true(passed, "Preset overlays retain v3 coercion, partial application and defaults");
+}
+
+static int
+test_invalid_containers(void *user_data)
+{
+    MyPaintBrush *brush = mypaint_brush_new();
+    if (!brush) return FALSE;
+    mypaint_brush_from_defaults(brush);
+
+    int passed = !mypaint_brush_from_string(brush, "{\"version\":3,\"settings\":[]}");
+    const char *invalid_inputs = "{\"version\":3,\"settings\":{"
+        "\"opaque\":{\"base_value\":0.25,\"inputs\":true}}}";
+    passed &= !mypaint_brush_from_string(brush, invalid_inputs);
+    passed &= mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_OPAQUE) == 0.25f;
+
+    const char *invalid_point = "{\"version\":3,\"settings\":{"
+        "\"opaque_multiply\":{\"base_value\":0.5,\"inputs\":{\"pressure\":[[0,1],null,[1,0]]}},"
+        "\"hardness\":{\"base_value\":0.375,\"inputs\":{}}}}";
+    passed &= mypaint_brush_from_string(brush, invalid_point) != 0;
+    passed &= mypaint_brush_get_base_value(brush, MYPAINT_BRUSH_SETTING_HARDNESS) == 0.375f;
+    passed &= mypaint_brush_get_mapping_n(brush, MYPAINT_BRUSH_SETTING_OPAQUE_MULTIPLY,
+                                         MYPAINT_BRUSH_INPUT_PRESSURE) == 2;
+    float x = -1.0f, y = -1.0f;
+    mypaint_brush_get_mapping_point(brush, MYPAINT_BRUSH_SETTING_OPAQUE_MULTIPLY,
+                                    MYPAINT_BRUSH_INPUT_PRESSURE, 0, &x, &y);
+    passed &= x == 0.0f && y == 0.0f;
+    mypaint_brush_unref(brush);
+    return expect_true(passed, "Malformed containers leave existing curves intact and later settings load");
+}
+
 int
 main(int argc, char **argv)
 {
     TestCase test_cases[] = {
+        {"/brush/load/preset-overlay", test_preset_overlay, NULL},
+        {"/brush/load/invalid-containers", test_invalid_containers, NULL},
 
         // Mostly or completely OK brushes.
         // Expect these to load with minimal warnings.

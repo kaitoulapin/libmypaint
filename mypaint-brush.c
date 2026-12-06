@@ -114,6 +114,15 @@ BRUSH_INTERNAL void mypaint_brush_mapping_set_point(BrushState *owner, size_t se
 BRUSH_INTERNAL void mypaint_brush_mapping_get_point(const BrushState *owner, size_t setting, size_t input,
                                                     size_t index, float *x, float *y);
 
+BRUSH_INTERNAL int mypaint_preset_load(BrushState *owner, const char *text);
+BRUSH_INTERNAL void mypaint_preset_defaults(BrushState *owner);
+
+typedef int (*JsonPropertyVisitor)(void *context, const char *name, json_object *value);
+BRUSH_INTERNAL void mypaint_json_visit(json_object *object, void *context, JsonPropertyVisitor visit);
+BRUSH_INTERNAL size_t mypaint_json_array_len(json_object *object);
+BRUSH_INTERNAL int mypaint_json_mapping_point(json_object *array, size_t index, float point[2]);
+BRUSH_INTERNAL FILE *mypaint_json_stderr(void);
+
 #undef BRUSH_INTERNAL
 
 /* The Brush class stores two things:
@@ -140,7 +149,6 @@ struct MyPaintBrush {
 
     /* Rust owns the stroke, RNG and simulation. The state view is for C APIs. */
     BrushDynamicsView dynamics;
-    json_object *brush_json;
     int refcount;
 };
 
@@ -196,7 +204,6 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
 
     self->refcount = 1;
     brush_reset(self);
-    self->brush_json = json_object_new_object();
 
     return self;
 }
@@ -204,10 +211,6 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
 void
 brush_free(MyPaintBrush *self)
 {
-    if (self->brush_json) {
-        json_object_put(self->brush_json);
-    }
-
     mypaint_dynamics_free(self->dynamics.owner);
     free(self);
 }
@@ -586,157 +589,46 @@ prepare_and_draw_dab(MyPaintBrush *self, MyPaintSurface *surface, gboolean linea
                              viewzoom, viewrotation, barrel_rotation, linear);
   }
 
-// Compat wrapper, for supporting libjson
-static gboolean
-obj_get(json_object *self, const gchar *key, json_object **obj_out) {
-#if JSON_C_MINOR_VERSION >= 10
-    return json_object_object_get_ex(self, key, obj_out)
-        && (obj_out ? (*obj_out != NULL) : TRUE);
-#else
-    json_object *o = json_object_object_get(self, key);
-    if (obj_out) {
-        *obj_out = o;
+/* Adapt the json-c iteration macro and array index types across versions. */
+void
+mypaint_json_visit(json_object *object, void *context, JsonPropertyVisitor visit)
+{
+    json_object_object_foreach(object, name, value) {
+        if (!visit(context, name, value)) break;
     }
-    return (o != NULL);
-#endif
 }
 
-static gboolean
-update_brush_setting_from_json_object(MyPaintBrush *self,
-                                      char *setting_name,
-                                      json_object *setting_obj)
+size_t
+mypaint_json_array_len(json_object *object)
 {
-    MyPaintBrushSetting setting_id = mypaint_brush_setting_from_cname(setting_name);
+    if (!json_object_is_type(object, json_type_array)) return (size_t)-1;
+    return json_object_array_length(object);
+}
 
-    if (setting_id >= MYPAINT_BRUSH_SETTINGS_COUNT) {
-        fprintf(stderr, "Warning: Unknown setting_id: %d for setting: %s\n",
-                setting_id, setting_name);
-        return FALSE;
-    }
-
-    if (!json_object_is_type(setting_obj, json_type_object)) {
-        fprintf(stderr, "Warning: Wrong type for setting: %s\n", setting_name);
-        return FALSE;
-    }
-
-    // Base value
-    json_object *base_value_obj = NULL;
-    if (! obj_get(setting_obj, "base_value", &base_value_obj)) {
-        fprintf(stderr, "Warning: No 'base_value' field for setting: %s\n", setting_name);
-        return FALSE;
-    }
-    const double base_value = json_object_get_double(base_value_obj);
-    mypaint_brush_set_base_value(self, setting_id, base_value);
-
-    // Inputs
-    json_object *inputs = NULL;
-    if (! obj_get(setting_obj, "inputs", &inputs)) {
-        fprintf(stderr, "Warning: No 'inputs' field for setting: %s\n", setting_name);
-        return FALSE;
-    }
-    json_object_object_foreach(inputs, input_name, input_obj) {
-        MyPaintBrushInput input_id = mypaint_brush_input_from_cname(input_name);
-
-        if (!json_object_is_type(input_obj, json_type_array)) {
-            fprintf(stderr, "Warning: Wrong inputs type for setting: %s\n", setting_name);
-            return FALSE;
-        }
-
-        if (input_id >= MYPAINT_BRUSH_INPUTS_COUNT) {
-            fprintf(stderr, "Warning: Unknown input_id: %d for input: %s\n",
-                    input_id, input_name);
-            return FALSE;
-        }
-
-        const size_t number_of_mapping_points = json_object_array_length(input_obj);
-        if (number_of_mapping_points == 1 || number_of_mapping_points > 64) {
-            fprintf(stderr, "Warning: Invalid mapping point count for input %s\n", input_name);
-            return FALSE;
-        }
-
-        mypaint_brush_set_mapping_n(self, setting_id, input_id, number_of_mapping_points);
-
-        for (size_t i = 0; i < number_of_mapping_points; ++i) {
-            json_object *mapping_point = json_object_array_get_idx(input_obj, i);
-
-            json_object *x_obj = json_object_array_get_idx(mapping_point, 0);
-            const float x = json_object_get_double(x_obj);
-            json_object *y_obj = json_object_array_get_idx(mapping_point, 1);
-            const float y = json_object_get_double(y_obj);
-
-            mypaint_brush_set_mapping_point(self, setting_id, input_id, i, x, y);
-        }
-    }
-
+int
+mypaint_json_mapping_point(json_object *array, size_t index, float point[2])
+{
+    json_object *entry = json_object_array_get_idx(array, index);
+    if (!json_object_is_type(entry, json_type_array)) return FALSE;
+    point[0] = json_object_get_double(json_object_array_get_idx(entry, 0));
+    point[1] = json_object_get_double(json_object_array_get_idx(entry, 1));
     return TRUE;
 }
 
-static gboolean
-update_brush_from_json_object(MyPaintBrush *self)
+FILE *
+mypaint_json_stderr(void)
 {
-    // Check version
-    json_object *version_object = NULL;
-    if (! obj_get(self->brush_json, "version", &version_object)) {
-        fprintf(stderr, "Error: No 'version' field for brush\n");
-        return FALSE;
-    }
-    const int version = json_object_get_int(version_object);
-    if (version != 3) {
-        fprintf(stderr, "Error: Unsupported brush setting version: %d\n", version);
-        return FALSE;
-    }
-
-    // Set settings
-    json_object *settings = NULL;
-    if (! obj_get(self->brush_json, "settings", &settings)) {
-        fprintf(stderr, "Error: No 'settings' field for brush\n");
-        return FALSE;
-    }
-
-    gboolean updated_any = FALSE;
-    json_object_object_foreach(settings, setting_name, setting_obj) {
-      updated_any |= update_brush_setting_from_json_object(self, setting_name, setting_obj);
-    }
-    return updated_any;
+    return stderr;
 }
 
 gboolean
 mypaint_brush_from_string(MyPaintBrush *self, const char *string)
 {
-    json_object *brush_json = NULL;
-
-    if (self->brush_json) {
-        // Free
-        json_object_put(self->brush_json);
-        self->brush_json = NULL;
-    }
-    if (string) {
-        brush_json = json_tokener_parse(string);
-    }
-
-    if (brush_json) {
-        self->brush_json = brush_json;
-        return update_brush_from_json_object(self);
-    }
-    else {
-        self->brush_json = json_object_new_object();
-        return FALSE;
-    }
+    return mypaint_preset_load(self->dynamics.owner, string);
 }
 
-
 void
-mypaint_brush_from_defaults(MyPaintBrush *self) {
-    for (int s = 0; s < MYPAINT_BRUSH_SETTINGS_COUNT; s++) {
-        for (int i = 0; i < MYPAINT_BRUSH_INPUTS_COUNT; i++) {
-            mypaint_brush_set_mapping_n(self, s, i, 0);
-        }
-
-        const float def = mypaint_brush_setting_info(s)->def;
-        mypaint_brush_set_base_value(self, s, def);
-    }
-
-    mypaint_brush_set_mapping_n(self, MYPAINT_BRUSH_SETTING_OPAQUE_MULTIPLY, MYPAINT_BRUSH_INPUT_PRESSURE, 2);
-    mypaint_brush_set_mapping_point(self, MYPAINT_BRUSH_SETTING_OPAQUE_MULTIPLY, MYPAINT_BRUSH_INPUT_PRESSURE, 0, 0.0, 0.0);
-    mypaint_brush_set_mapping_point(self, MYPAINT_BRUSH_SETTING_OPAQUE_MULTIPLY, MYPAINT_BRUSH_INPUT_PRESSURE, 1, 1.0, 1.0);
+mypaint_brush_from_defaults(MyPaintBrush *self)
+{
+    mypaint_preset_defaults(self->dynamics.owner);
 }

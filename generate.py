@@ -351,6 +351,19 @@ def generate_rust_indices():
                   f"    pub(crate) const COUNT: usize = {len(names)};"]
         lines.extend(f"    pub(crate) const {name.upper()}: usize = {i};"
                      for i, name in enumerate(names))
+        if module == "setting":
+            lines += ["", "    #[rustfmt::skip]", "    pub(crate) const DEFAULTS: [f32; COUNT] = ["]
+            defaults = [floatify(setting.default) for setting in _SETTINGS]
+            defaults = [d if "." in d or "e" in d else d + ".0" for d in defaults]
+            for i in range(0, len(defaults), 11):
+                lines.append("        " + ", ".join(defaults[i:i + 11]) + ",")
+            lines.append("    ];")
+        if module != "state":
+            lines += ["", "    pub(crate) fn by_name(name: &[u8]) -> Option<usize> {",
+                      "        match name {"]
+            lines.extend(f"            b{stringify(name)} => Some({name.upper()}),"
+                         for name in names)
+            lines += ["            _ => None,", "        }", "    }"]
         lines.append("}")
     return "\n".join(lines)
 

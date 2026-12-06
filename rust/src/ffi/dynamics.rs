@@ -65,6 +65,14 @@ pub struct BrushState {
 }
 
 impl BrushState {
+    pub(super) fn set_base(&mut self, setting: usize, value: f32) {
+        if let Some(base) = self.mappings.bases.get_mut(setting) {
+            *base = value;
+            self.dynamics.base_changed::<Libm>(setting, value);
+            self.dab.base_changed(setting, value);
+        }
+    }
+
     pub(super) fn dab_parts(&mut self) -> (&mut Dynamics, &mut DabState, &mut [f32]) {
         // The constructor allocates and initializes the disjoint bucket buffer.
         let buckets = unsafe { slice::from_raw_parts_mut(self.buckets, self.bucket_words) };
@@ -159,12 +167,7 @@ pub unsafe extern "C" fn mypaint_dynamics_base_changed(
     setting: usize,
     value: f32,
 ) {
-    let owner = unsafe { &mut *owner };
-    if let Some(base) = owner.mappings.bases.get_mut(setting) {
-        *base = value;
-        owner.dynamics.base_changed::<Libm>(setting, value);
-        owner.dab.base_changed(setting, value);
-    }
+    unsafe { &mut *owner }.set_base(setting, value);
 }
 
 #[unsafe(no_mangle)]
