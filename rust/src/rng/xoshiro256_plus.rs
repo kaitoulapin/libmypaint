@@ -23,21 +23,25 @@
 
 use core::mem::MaybeUninit;
 
-struct Xoshiro256Plus {
+// The brush only draws sequential values, so it can use this stream directly.
+pub(crate) struct Xoshiro256Plus {
     state: [u64; 4],
 }
 
 impl Xoshiro256Plus {
-    fn new(seed: u64) -> Self {
+    pub(crate) const fn new(seed: u64) -> Self {
         // Four successive SplitMix64 outputs are distinct, so they cannot all be zero.
         let mut seed = seed;
-        let state = core::array::from_fn(|_| {
+        let mut state = [0; 4];
+        let mut i = 0;
+        while i < state.len() {
             seed = seed.wrapping_add(0x9e3779b97f4a7c15);
             let mut z = seed;
             z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
             z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-            z ^ (z >> 31)
-        });
+            state[i] = z ^ (z >> 31);
+            i += 1;
+        }
         Self { state }
     }
 
@@ -56,7 +60,7 @@ impl Xoshiro256Plus {
     }
 
     #[inline]
-    fn next_f64(&mut self) -> f64 {
+    pub(crate) fn next_f64(&mut self) -> f64 {
         // Use the high bits and retain libmypaint's 52-bit fractional precision.
         f64::from_bits(1.0_f64.to_bits() | (self.next_u64() >> 12)) - 1.0
     }

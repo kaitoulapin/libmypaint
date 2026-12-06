@@ -9,14 +9,13 @@ use crate::brush::dab::{self, BUCKET_WORDS, BucketSlot, DabState, DrawArguments}
 use crate::brush::geometry::{self, Math, Point};
 use crate::brush::indices::{setting, state};
 use crate::brush::smudge::{self, Bucket, Rgba};
-use crate::rng::BrushRng;
 use core::{
     ffi::{c_int, c_void},
     mem::MaybeUninit,
-    ptr,
+    ptr, slice,
 };
 
-type GetColor = unsafe extern "C" fn(
+pub(super) type GetColor = unsafe extern "C" fn(
     surface: *mut c_void,
     x: f32,
     y: f32,
@@ -54,7 +53,7 @@ unsafe fn sample_color(
     }
 }
 
-type DrawDab = unsafe extern "C" fn(
+pub(super) type DrawDab = unsafe extern "C" fn(
     surface: *mut c_void,
     x: f32,
     y: f32,
@@ -87,7 +86,6 @@ impl dab::Math for Libm {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mypaint_draw_brush_dab(
     owner: *mut BrushState,
-    rng: *mut BrushRng,
     surface: *mut c_void,
     get_color: GetColor,
     draw: *const Option<DrawDab>,
@@ -97,8 +95,10 @@ pub unsafe extern "C" fn mypaint_draw_brush_dab(
         let owner = unsafe { &mut *owner };
         let paint_is_constant = owner.mappings.is_constant(setting::PAINT_MODE);
         let smudge_is_constant = owner.mappings.is_constant(setting::SMUDGE);
-        let (dynamics, dab, buckets) = owner.dab_parts();
-        let pending = dab.prepare::<Libm>(dynamics, unsafe { &mut *rng }, paint_is_constant);
+        // The allocation is disjoint from the drawing state and RNG.
+        let buckets = unsafe { slice::from_raw_parts_mut(owner.buckets, owner.bucket_words) };
+        let (dynamics, dab) = (&mut owner.dynamics, &mut owner.dab);
+        let pending = dab.prepare::<Libm>(dynamics, &mut owner.rng, paint_is_constant);
         let request = if dynamics.settings[setting::SMUDGE_LENGTH] < 1.0
             && (dynamics.settings[setting::SMUDGE] != 0.0 || !smudge_is_constant)
         {

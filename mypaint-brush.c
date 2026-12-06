@@ -31,19 +31,8 @@
 
 #include "mypaint-brush-settings.h"
 #include "helpers.h"
-#include "rng-double.h"
 
 #include <json.h>
-
-#ifdef _MSC_VER
-#if _MSC_VER < 1700     // Visual Studio 2012 and later has isfinite
-  #include <float.h>
-  static inline int    isfinite(double x) { return _finite(x); }
-#endif
-#endif
-
-// Conversion from radians to degrees
-#define DEGREES(x) (((x) / (2 * M_PI)) * 360.0)
 
 /* Named indices for the smudge bucket arrays */
 enum {
@@ -68,35 +57,14 @@ typedef struct {
 } BucketRange;
 
 typedef struct {
-    double seconds;
-    float x, y;
-} CursorEvent;
-
-typedef struct {
     float pressure, declination, declination_x, declination_y, ascension, barrel_rotation;
 } TabletInput;
-
-typedef struct {
-    float x, y;
-    TabletInput input;
-} StrokeEvent;
 
 typedef struct {
     float dx, dy;
     TabletInput input_delta;
     float seconds, dabs;
 } StrokeStep;
-
-typedef struct {
-    double random;
-    float zoom, rotation;
-    int print_inputs;
-} StepContext;
-
-typedef struct {
-    float seconds, pressure_delta;
-    int draw;
-} AdvanceResult;
 
 #if defined(__GNUC__) && !defined(_WIN32)
 #define BRUSH_INTERNAL __attribute__((visibility("hidden")))
@@ -109,18 +77,23 @@ BRUSH_INTERNAL BrushDynamicsView mypaint_dynamics_new(size_t state_count, size_t
 BRUSH_INTERNAL void mypaint_dynamics_free(BrushState *dynamics);
 BRUSH_INTERNAL void mypaint_dynamics_reset(BrushState *dynamics);
 BRUSH_INTERNAL void mypaint_dynamics_base_changed(BrushState *dynamics, size_t setting, float value);
-BRUSH_INTERNAL int mypaint_dynamics_move_cursor(BrushState *dynamics, CursorEvent *event,
-                                               int reset, RngDouble *rng);
-BRUSH_INTERNAL AdvanceResult mypaint_dynamics_advance(BrushState *dynamics,
-                                                     const StrokeEvent *event, double seconds_left,
-                                                     float *partial_dabs, const StepContext *context);
+BRUSH_INTERNAL int mypaint_stroke_to(BrushState *owner, MyPaintSurface *surface,
+                                     MyPaintSurfaceGetColorFunction get_color,
+                                     const MyPaintSurfaceDrawDabFunction *draw,
+                                     float x, float y, float pressure, float xtilt, float ytilt,
+                                     double seconds, float zoom, float rotation,
+                                     float barrel_rotation, int linear);
+BRUSH_INTERNAL double mypaint_stroke_get_painting_time(const BrushState *owner);
+BRUSH_INTERNAL void mypaint_stroke_set_print_inputs(BrushState *owner, int enabled);
+BRUSH_INTERNAL void mypaint_stroke_request_reset(BrushState *owner);
+BRUSH_INTERNAL void mypaint_stroke_start(BrushState *owner);
 BRUSH_INTERNAL void mypaint_dynamics_update(BrushState *dynamics, const StrokeStep *step,
-                                            const StepContext *context);
+                                            float zoom, float rotation);
 BRUSH_INTERNAL float mypaint_dynamics_count(BrushState *dynamics, float x, float y, float seconds);
 BRUSH_INTERNAL void mypaint_dynamics_print_inputs(const float *inputs, float rotation, float dab_angle);
 
 BRUSH_INTERNAL int mypaint_draw_brush_dab(BrushState *owner,
-                                          RngDouble *rng, MyPaintSurface *surface,
+                                          MyPaintSurface *surface,
                                           MyPaintSurfaceGetColorFunction get_color,
                                           const MyPaintSurfaceDrawDabFunction *draw, int linear);
 BRUSH_INTERNAL Offsets mypaint_brush_dab_offsets(const BrushState *owner, float base_radius, int flip);
@@ -165,18 +138,8 @@ BRUSH_INTERNAL void mypaint_brush_mapping_get_point(const BrushState *owner, siz
   */
 struct MyPaintBrush {
 
-    gboolean print_inputs; // debug menu
-    // for stroke splitting (undo/redo)
-    double stroke_total_painting_time;
-    double stroke_current_idling_time;
-
-    // Rust owns the simulation and dab state. C views the legacy stroke state.
+    /* Rust owns the stroke, RNG and simulation. The state view is for C APIs. */
     BrushDynamicsView dynamics;
-
-    double random_input;
-    RngDouble * rng;
-
-    gboolean reset_requested;
     json_object *brush_json;
     int refcount;
 };
@@ -232,16 +195,7 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
     }
 
     self->refcount = 1;
-    self->rng = rng_double_new(1000);
-    self->random_input = 0;
-    self->print_inputs = FALSE;
-
     brush_reset(self);
-
-    mypaint_brush_new_stroke(self);
-
-    self->reset_requested = TRUE;
-
     self->brush_json = json_object_new_object();
 
     return self;
@@ -250,9 +204,6 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
 void
 brush_free(MyPaintBrush *self)
 {
-    rng_double_free (self->rng);
-    self->rng = NULL;
-
     if (self->brush_json) {
         json_object_put(self->brush_json);
     }
@@ -293,7 +244,7 @@ mypaint_brush_ref(MyPaintBrush *self)
 double
 mypaint_brush_get_total_stroke_painting_time(MyPaintBrush *self)
 {
-    return self->stroke_total_painting_time;
+    return mypaint_stroke_get_painting_time(self->dynamics.owner);
 }
 
 /**
@@ -304,7 +255,7 @@ mypaint_brush_get_total_stroke_painting_time(MyPaintBrush *self)
 void
 mypaint_brush_set_print_inputs(MyPaintBrush *self, gboolean enabled)
 {
-    self->print_inputs = enabled;
+    mypaint_stroke_set_print_inputs(self->dynamics.owner, enabled);
 }
 
 /**
@@ -317,7 +268,7 @@ mypaint_brush_set_print_inputs(MyPaintBrush *self, gboolean enabled)
 void
 mypaint_brush_reset(MyPaintBrush *self)
 {
-    self->reset_requested = TRUE;
+    mypaint_stroke_request_reset(self->dynamics.owner);
 }
 
 /**
@@ -328,8 +279,7 @@ mypaint_brush_reset(MyPaintBrush *self)
 void
 mypaint_brush_new_stroke(MyPaintBrush *self)
 {
-    self->stroke_current_idling_time = 0;
-    self->stroke_total_painting_time = 0;
+    mypaint_stroke_start(self->dynamics.owner);
 }
 
 /**
@@ -574,12 +524,6 @@ void print_inputs(MyPaintBrush *self, float *inputs)
                                  STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE));
 }
 
-static inline StepContext brush_step_context(const MyPaintBrush *self, float zoom, float rotation)
-{
-    const StepContext context = {self->random_input, zoom, rotation, self->print_inputs};
-    return context;
-}
-
 // Step amounts describe the motion between the current position and the next dab or event.
 void update_states_and_setting_values(MyPaintBrush *self, float step_ddab, float step_dx, float step_dy,
                                       float step_dpressure, float step_declination, float step_ascension,
@@ -592,8 +536,7 @@ void update_states_and_setting_values(MyPaintBrush *self, float step_ddab, float
          step_ascension, step_barrel_rotation},
         step_dtime, step_ddab,
     };
-    const StepContext context = brush_step_context(self, step_viewzoom, step_viewrotation);
-    mypaint_dynamics_update(self->dynamics.owner, &step, &context);
+    mypaint_dynamics_update(self->dynamics.owner, &step, step_viewzoom, step_viewrotation);
 }
 
 float *fetch_smudge_bucket(MyPaintBrush *self)
@@ -613,7 +556,7 @@ update_smudge_color(const MyPaintBrush *self, MyPaintSurface *surface, float *bu
 gboolean
 prepare_and_draw_dab(MyPaintBrush *self, MyPaintSurface *surface, gboolean linear)
 {
-    return mypaint_draw_brush_dab(self->dynamics.owner, self->rng, surface,
+    return mypaint_draw_brush_dab(self->dynamics.owner, surface,
                                   mypaint_surface_get_color, &surface->draw_dab, linear);
 }
 
@@ -638,168 +581,9 @@ prepare_and_draw_dab(MyPaintBrush *self, MyPaintSurface *surface, gboolean linea
                                 float x, float y, float pressure,
                                float xtilt, float ytilt, double dtime, float viewzoom, float viewrotation, float barrel_rotation, gboolean linear)
   {
-    const float max_dtime = 5;
-
-    float tilt_ascension = 0.0;
-    float tilt_declination = 90.0;
-    float tilt_declinationx = 90.0;
-    float tilt_declinationy = 90.0;
-    if (xtilt != 0 || ytilt != 0) {
-      // shield us from insane tilt input
-      xtilt = CLAMP(xtilt, -1.0, 1.0);
-      ytilt = CLAMP(ytilt, -1.0, 1.0);
-      assert(isfinite(xtilt) && isfinite(ytilt));
-
-      tilt_ascension = DEGREES(atan2(-xtilt, ytilt));
-      const float rad = hypot(xtilt, ytilt);
-      tilt_declination = 90-(rad*60);
-      tilt_declinationx = (xtilt * 60);
-      tilt_declinationy = (ytilt * 60);
-
-      assert(isfinite(tilt_ascension));
-      assert(isfinite(tilt_declination));
-      assert(isfinite(tilt_declinationx));
-      assert(isfinite(tilt_declinationy));
-    }
-
-    if (pressure <= 0.0) pressure = 0.0;
-    if (!isfinite(x) || !isfinite(y) ||
-        (x > 1e10 || y > 1e10 || x < -1e10 || y < -1e10)) {
-      // workaround attempt for https://gna.org/bugs/?14372
-      printf("Warning: ignoring brush::stroke_to with insane inputs (x = %f, y = %f)\n", (double)x, (double)y);
-      x = 0.0;
-      y = 0.0;
-      pressure = 0.0;
-      viewzoom = 0.0;
-      viewrotation = 0.0;
-      barrel_rotation = 0.0;
-    }
-    // the assertion below is better than out-of-memory later at save time
-    assert(x < 1e8 && y < 1e8 && x > -1e8 && y > -1e8);
-
-    if (dtime < 0) printf("Time jumped backwards by dtime=%f seconds!\n", dtime);
-    if (dtime <= 0) dtime = 0.0001; // protect against possible division by zero bugs
-
-    if (dtime > 0.100 && pressure && STATE(self, PRESSURE) == 0) {
-      // Workaround for tablets that don't report motion events without pressure.
-      // This is to avoid linear interpolation of the pressure between two events.
-      mypaint_brush_stroke_to (self, surface, x, y, 0.0, 90.0, 0.0, dtime-0.0001, viewzoom, viewrotation, 0.0, linear);
-      dtime = 0.0001;
-    }
-
-    CursorEvent cursor = {dtime, x, y};
-    if (!mypaint_dynamics_move_cursor(self->dynamics.owner, &cursor, self->reset_requested, self->rng)) {
-      return FALSE;
-    }
-    dtime = cursor.seconds;
-    x = cursor.x;
-    y = cursor.y;
-
-    if (dtime > max_dtime || self->reset_requested) {
-      self->reset_requested = FALSE;
-
-      brush_reset(self);
-
-      // reset value of random input
-      self->random_input = rng_double_next(self->rng);
-
-      STATE(self, X) = x;
-      STATE(self, Y) = y;
-      STATE(self, PRESSURE) = pressure;
-
-      // not resetting, because they will get overwritten below:
-      //dx, dy, dpress, dtime
-
-      STATE(self, ACTUAL_X) = STATE(self, X);
-      STATE(self, ACTUAL_Y) = STATE(self, Y);
-      STATE(self, STROKE) = 1.0; // start in a state as if the stroke was long finished
-
-      return TRUE;
-    }
-
-    enum { UNKNOWN, YES, NO } painted = UNKNOWN;
-    double dtime_left = dtime;
-
-    // Draw many (or zero) dabs to the next position.
-    // see doc/images/stroke2dabs.png
-    const StrokeEvent event = {
-      x, y,
-      {pressure, tilt_declination, tilt_declinationx, tilt_declinationy, tilt_ascension, barrel_rotation * 360},
-    };
-    float partial_dabs = STATE(self, PARTIAL_DABS);
-    AdvanceResult step;
-    for (;;) {
-      const StepContext context = brush_step_context(self, viewzoom, viewrotation);
-      // Dynamics advance even for the final step, when no dab is drawn.
-      step = mypaint_dynamics_advance(self->dynamics.owner, &event, dtime_left, &partial_dabs, &context);
-      if (!step.draw) break;
-
-      // Flips between 1 and -1, used for "mirrored" offsets.
-      STATE(self, FLIP) *= -1;
-      gboolean painted_now = prepare_and_draw_dab (self, surface, linear);
-      if (painted_now) {
-        painted = YES;
-      } else if (painted == UNKNOWN) {
-        painted = NO;
-      }
-
-      // update value of random input only when drawing the dab
-      self->random_input = rng_double_next(self->rng);
-
-      dtime_left -= step.seconds;
-    }
-
-    // save the fraction of a dab that is already done now
-    STATE(self, PARTIAL_DABS) = partial_dabs;
-
-    /* not working any more with the new rng...
-    // next seed for the RNG (GRand has no get_state() and states[] must always contain our full state)
-    STATE(self, RNG_SEED) = rng_double_next(self->rng);
-    */
-
-    // stroke separation logic (for undo/redo)
-
-    if (painted == UNKNOWN) {
-      if (self->stroke_current_idling_time > 0 || self->stroke_total_painting_time == 0) {
-        // still idling
-        painted = NO;
-      } else {
-        // probably still painting (we get more events than brushdabs)
-        painted = YES;
-        //if (pressure == 0) g_print ("info: assuming 'still painting' while there is no pressure\n");
-      }
-    }
-    if (painted == YES) {
-      //if (stroke_current_idling_time > 0) g_print ("idling ==> painting\n");
-      self->stroke_total_painting_time += dtime;
-      self->stroke_current_idling_time = 0;
-      // force a stroke split after some time
-      if (self->stroke_total_painting_time > 4 + 3*pressure) {
-        // but only if pressure is not being released
-        // FIXME: use some smoothed state for dpressure, not the output of the interpolation code
-        //        (which might easily wrongly give dpressure == 0)
-        if (step.pressure_delta >= 0) {
-          return TRUE;
-        }
-      }
-    } else if (painted == NO) {
-      //if (stroke_current_idling_time == 0) g_print ("painting ==> idling\n");
-      self->stroke_current_idling_time += dtime;
-      if (self->stroke_total_painting_time == 0) {
-        // not yet painted, start a new stroke if we have accumulated a lot of irrelevant motion events
-        if (self->stroke_current_idling_time > 1.0) {
-          return TRUE;
-        }
-      } else {
-        // Usually we have pressure==0 here. But some brushes can paint
-        // nothing at full pressure (eg gappy lines, or a stroke that
-        // fades out). In either case this is the preferred moment to split.
-        if (self->stroke_total_painting_time+self->stroke_current_idling_time > 0.9 + 5*pressure) {
-          return TRUE;
-        }
-      }
-    }
-    return FALSE;
+    return mypaint_stroke_to(self->dynamics.owner, surface, mypaint_surface_get_color,
+                             &surface->draw_dab, x, y, pressure, xtilt, ytilt, dtime,
+                             viewzoom, viewrotation, barrel_rotation, linear);
   }
 
 // Compat wrapper, for supporting libjson

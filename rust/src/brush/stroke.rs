@@ -4,8 +4,11 @@
 
 //! Advance a stroke by one dab or to the end of the current event.
 
+use super::dynamics::Dynamics;
 use super::geometry::{INTEGRAL_MAGNITUDE, Point, nearest_integer};
+use super::indices::state;
 use super::spacing::{Math, Spacing};
+use crate::rng::BrushRng;
 
 #[repr(C)]
 pub(crate) struct TabletInput {
@@ -34,6 +37,128 @@ pub(crate) struct StrokeStep {
     pub input_delta: TabletInput,
     pub seconds: f32,
     pub dabs: f32,
+}
+
+pub(crate) trait TiltMath {
+    fn atan2(y: f64, x: f64) -> f64;
+    fn hypot(x: f64, y: f64) -> f64;
+}
+
+pub(crate) fn tablet_input<M: TiltMath>(
+    pressure: f32,
+    tilt: Point,
+    barrel_rotation: f32,
+) -> TabletInput {
+    let mut input = TabletInput {
+        pressure,
+        declination: 90.0,
+        declination_x: 90.0,
+        declination_y: 90.0,
+        ascension: 0.0,
+        barrel_rotation: barrel_rotation * 360.0,
+    };
+    if tilt.x != 0.0 || tilt.y != 0.0 {
+        let x = tilt.x.clamp(-1.0, 1.0);
+        let y = tilt.y.clamp(-1.0, 1.0);
+        debug_assert!(x.is_finite() && y.is_finite());
+        let angle = M::atan2(f64::from(-x), f64::from(y));
+        input.ascension = ((angle / core::f64::consts::TAU) * 360.0) as f32;
+        let radius = M::hypot(f64::from(x), f64::from(y)) as f32;
+        input.declination = 90.0 - radius * 60.0;
+        input.declination_x = x * 60.0;
+        input.declination_y = y * 60.0;
+    }
+    input
+}
+
+pub(crate) struct StrokeState {
+    pub reset_requested: bool,
+    pub print_inputs: bool,
+    pub random: f64,
+    painting_seconds: f64,
+    idle_seconds: f64,
+}
+
+#[derive(Default)]
+pub(crate) enum PaintResult {
+    #[default]
+    NoDab,
+    Skipped,
+    Painted,
+}
+
+impl PaintResult {
+    pub(crate) fn record(&mut self, painted: bool) {
+        if painted {
+            *self = Self::Painted;
+        } else if matches!(self, Self::NoDab) {
+            *self = Self::Skipped;
+        }
+    }
+}
+
+impl StrokeState {
+    pub(crate) const fn new() -> Self {
+        Self {
+            reset_requested: true,
+            print_inputs: false,
+            random: 0.0,
+            painting_seconds: 0.0,
+            idle_seconds: 0.0,
+        }
+    }
+
+    pub(crate) fn new_stroke(&mut self) {
+        self.painting_seconds = 0.0;
+        self.idle_seconds = 0.0;
+    }
+
+    pub(crate) fn painting_seconds(&self) -> f64 {
+        self.painting_seconds
+    }
+
+    pub(crate) fn reset_cursor(
+        &mut self,
+        dynamics: &mut Dynamics,
+        rng: &mut BrushRng,
+        position: Point,
+        pressure: f32,
+    ) {
+        self.reset_requested = false;
+        self.random = rng.next_f64();
+        dynamics.states[state::X] = position.x;
+        dynamics.states[state::Y] = position.y;
+        dynamics.states[state::PRESSURE] = pressure;
+        dynamics.states[state::ACTUAL_X] = position.x;
+        dynamics.states[state::ACTUAL_Y] = position.y;
+        dynamics.states[state::STROKE] = 1.0;
+    }
+
+    pub(crate) fn finish_event(
+        &mut self,
+        painted: PaintResult,
+        seconds: f64,
+        pressure: f32,
+        pressure_delta: f32,
+    ) -> bool {
+        let painting = match painted {
+            PaintResult::NoDab => !(self.idle_seconds > 0.0 || self.painting_seconds == 0.0),
+            PaintResult::Skipped => false,
+            PaintResult::Painted => true,
+        };
+        if painting {
+            self.painting_seconds += seconds;
+            self.idle_seconds = 0.0;
+            self.painting_seconds > f64::from(4.0 + 3.0 * pressure) && pressure_delta >= 0.0
+        } else {
+            self.idle_seconds += seconds;
+            if self.painting_seconds == 0.0 {
+                self.idle_seconds > 1.0
+            } else {
+                self.painting_seconds + self.idle_seconds > 0.9 + f64::from(5.0 * pressure)
+            }
+        }
+    }
 }
 
 #[inline]

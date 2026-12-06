@@ -18,7 +18,7 @@ const MODULUS: u64 = 1 << 52;
 const MASK: u64 = MODULUS - 1;
 const ONE_BITS: u64 = 1.0_f64.to_bits();
 
-fn add_units(x: u64, y: u64) -> u64 {
+const fn add_units(x: u64, y: u64) -> u64 {
     (x + y) & MASK
 }
 
@@ -43,44 +43,57 @@ pub struct KnuthRng {
 }
 
 impl KnuthRng {
-    pub fn new(seed: i64) -> Self {
-        let mut rng = Self {
-            state: [ONE_BITS; KK],
+    pub const fn new(seed: i64) -> Self {
+        Self {
+            state: Self::seed_state(seed),
             buffer: [0.0; KK],
             next: KK,
-        };
-        rng.set_seed(seed);
-        rng
+        }
     }
 
     /// Resets the stream from the low 30 bits of `seed` and discards pending values.
     pub fn set_seed(&mut self, seed: i64) {
+        self.state = Self::seed_state(seed);
+        self.next = KK;
+    }
+
+    const fn seed_state(seed: i64) -> [u64; KK] {
         let mut seed = (seed as u64) & SEED_MASK;
         let mut coefficients = [0; 2 * KK - 1];
         let mut ss = 2 * (seed + 2);
-        for value in &mut coefficients[..KK] {
-            *value = ss;
+        let mut i = 0;
+        while i < KK {
+            coefficients[i] = ss;
             ss *= 2;
             if ss >= MODULUS {
                 ss -= MODULUS - 2;
             }
+            i += 1;
         }
         coefficients[1] += 1;
 
         let mut t = TT - 1;
         while t != 0 {
-            for j in (1..KK).rev() {
+            let mut j = KK;
+            while j > 1 {
+                j -= 1;
                 coefficients[2 * j] = coefficients[j];
                 coefficients[2 * j - 1] = 0;
             }
-            for j in (KK..coefficients.len()).rev() {
+            j = coefficients.len();
+            while j > KK {
+                j -= 1;
                 let short = j - (KK - LL);
                 let long = j - KK;
                 coefficients[short] = add_units(coefficients[short], coefficients[j]);
                 coefficients[long] = add_units(coefficients[long], coefficients[j]);
             }
             if seed & 1 != 0 {
-                coefficients.copy_within(..KK, 1);
+                j = KK;
+                while j != 0 {
+                    coefficients[j] = coefficients[j - 1];
+                    j -= 1;
+                }
                 coefficients[0] = coefficients[KK];
                 coefficients[LL] = add_units(coefficients[LL], coefficients[KK]);
             }
@@ -91,17 +104,18 @@ impl KnuthRng {
             }
         }
 
-        for (dst, &value) in self
-            .state
-            .iter_mut()
-            .zip(coefficients[LL..KK].iter().chain(&coefficients[..LL]))
-        {
-            *dst = ONE_BITS | value;
+        let mut state = [0; KK];
+        i = 0;
+        while i < KK {
+            state[i] = ONE_BITS | coefficients[(i + LL) % KK];
+            i += 1;
         }
-        for _ in 0..10 {
-            Self::advance_cycle(&mut self.state);
+        i = 0;
+        while i < 10 {
+            Self::advance_cycle(&mut state);
+            i += 1;
         }
-        self.next = KK;
+        state
     }
 
     #[inline]
@@ -113,7 +127,7 @@ impl KnuthRng {
         state[KK - N..].copy_from_slice(&next);
     }
 
-    fn advance_cycle(state: &mut [u64; KK]) {
+    const fn advance_cycle(state: &mut [u64; KK]) {
         Self::advance_units::<LL>(state);
         Self::advance_units::<LL>(state);
         Self::advance_units::<{ QUALITY - 2 * LL }>(state);
@@ -148,11 +162,20 @@ impl KnuthRng {
     }
 
     #[inline]
-    fn advance_units<const N: usize>(state: &mut [u64; KK]) {
-        let next: [u64; N] =
-            core::array::from_fn(|i| ONE_BITS | add_units(state[i], state[i + (KK - LL)]));
-        state.copy_within(N.., 0);
-        state[KK - N..].copy_from_slice(&next);
+    const fn advance_units<const N: usize>(state: &mut [u64; KK]) {
+        let mut next = [0; N];
+        let mut i = 0;
+        while i < N {
+            next[i] = ONE_BITS | add_units(state[i], state[i + (KK - LL)]);
+            i += 1;
+        }
+        i = 0;
+        while i < KK - N {
+            state[i] = state[i + N];
+            i += 1;
+        }
+        let (_, tail) = state.split_at_mut(KK - N);
+        tail.copy_from_slice(&next);
     }
 
     fn generate<T>(&mut self, output: &mut [T], store: impl Fn(f64) -> T) {

@@ -6,15 +6,19 @@
 use super::geometry::Libm;
 use super::mapping::{self, BrushSettings};
 use crate::brush::dab::{BUCKET_WORDS, DabState};
-use crate::brush::dynamics::{self, CursorEvent, Dynamics};
+use crate::brush::dynamics::{self, Dynamics};
 use crate::brush::geometry::Point;
 use crate::brush::indices::{input, setting, state};
-use crate::brush::stroke::{StrokeEvent, StrokeStep};
+use crate::brush::stroke::{StrokeState, StrokeStep};
 use crate::rng::BrushRng;
 use core::{
     ffi::{c_char, c_int, c_void},
     mem, ptr, slice,
 };
+
+// The legacy initializer warms up the generator. Evaluate the brush's fixed
+// initial stream at compile time so allocating a brush only copies the state.
+const INITIAL_RNG: BrushRng = BrushRng::new(1000);
 
 unsafe extern "C" {
     fn malloc(size: usize) -> *mut c_void;
@@ -54,6 +58,8 @@ pub struct BrushState {
     pub(super) dynamics: Dynamics,
     pub(super) dab: DabState,
     pub(super) mappings: BrushSettings,
+    pub(super) stroke: StrokeState,
+    pub(super) rng: BrushRng,
     pub(super) buckets: *mut f32,
     pub(super) bucket_words: usize,
 }
@@ -63,6 +69,12 @@ impl BrushState {
         // The constructor allocates and initializes the disjoint bucket buffer.
         let buckets = unsafe { slice::from_raw_parts_mut(self.buckets, self.bucket_words) };
         (&mut self.dynamics, &mut self.dab, buckets)
+    }
+
+    pub(super) fn reset_drawing_state(&mut self) {
+        let (dynamics, dab, buckets) = self.dab_parts();
+        dynamics.reset();
+        dab.reset(buckets);
     }
 }
 
@@ -113,6 +125,8 @@ pub extern "C" fn mypaint_dynamics_new(
             dynamics: Dynamics::new::<Libm>(),
             dab: DabState::new(),
             mappings: BrushSettings::empty(),
+            stroke: StrokeState::new(),
+            rng: INITIAL_RNG,
             buckets,
             bucket_words,
         });
@@ -136,9 +150,7 @@ pub unsafe extern "C" fn mypaint_dynamics_free(owner: *mut BrushState) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mypaint_dynamics_reset(owner: *mut BrushState) {
-    let (dynamics, dab, buckets) = unsafe { &mut *owner }.dab_parts();
-    dynamics.reset();
-    dab.reset(buckets);
+    unsafe { &mut *owner }.reset_drawing_state();
 }
 
 #[unsafe(no_mangle)]
@@ -229,34 +241,6 @@ pub unsafe extern "C" fn mypaint_brush_mapping_get_point(
     unsafe { mapping::write_point(point, x, y) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_dynamics_move_cursor(
-    owner: *mut BrushState,
-    event: *mut CursorEvent,
-    reset: c_int,
-    rng: *mut BrushRng,
-) -> c_int {
-    let dynamics = unsafe { &mut (*owner).dynamics };
-    c_int::from(
-        dynamics.move_cursor::<Libm>(unsafe { &mut *event }, reset != 0, unsafe { &mut *rng }),
-    )
-}
-
-#[repr(C)]
-pub struct StepContext {
-    random: f64,
-    zoom: f32,
-    rotation: f32,
-    print_inputs: c_int,
-}
-
-#[repr(C)]
-pub struct AdvanceResult {
-    seconds: f32,
-    pressure_delta: f32,
-    draw: c_int,
-}
-
 #[inline]
 fn print_inputs(inputs: &[f32; input::COUNT], rotation: f32, dab_angle: f32) {
     unsafe {
@@ -289,51 +273,30 @@ pub unsafe extern "C" fn mypaint_dynamics_print_inputs(
     print_inputs(unsafe { &*inputs }, rotation, dab_angle);
 }
 
-#[inline]
-fn apply_step(owner: &mut BrushState, step: &StrokeStep, context: &StepContext) {
-    if step.seconds < 0.0 {
-        unsafe { printf(c"Time is running backwards!\n".as_ptr()) };
-    }
-    let mappings = &owner.mappings;
-    owner.dynamics.apply_step::<Libm>(
-        step,
-        context.zoom,
-        context.rotation,
-        context.random,
-        |inputs, values| {
-            mappings.evaluate(inputs, values);
-            [setting::OFFSET_BY_SPEED_SLOWNESS, setting::DIRECTION_FILTER]
-                .map(|index| mappings.is_constant(index))
-        },
-        |inputs, rotation, dab_angle| {
-            if context.print_inputs != 0 {
-                print_inputs(inputs, rotation, dab_angle);
-            }
-        },
-    );
-}
-
-/// The event, context and partial dab count must be initialized. The owner
-/// and partial dab count must be disjoint and exclusively accessible.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_dynamics_advance(
-    owner: *mut BrushState,
-    event: *const StrokeEvent,
-    seconds_left: f64,
-    partial_dabs: *mut f32,
-    context: *const StepContext,
-) -> AdvanceResult {
-    let owner = unsafe { &mut *owner };
-    let (draw, step) = owner
-        .dynamics
-        .next_step::<Libm>(unsafe { &*event }, seconds_left, unsafe {
-            &mut *partial_dabs
-        });
-    apply_step(owner, &step, unsafe { &*context });
-    AdvanceResult {
-        seconds: step.seconds,
-        pressure_delta: step.input_delta.pressure,
-        draw: c_int::from(draw),
+impl BrushState {
+    #[inline]
+    pub(super) fn apply_step(&mut self, step: &StrokeStep, zoom: f32, rotation: f32) {
+        if step.seconds < 0.0 {
+            unsafe { printf(c"Time is running backwards!\n".as_ptr()) };
+        }
+        let mappings = &self.mappings;
+        let should_print = self.stroke.print_inputs;
+        self.dynamics.apply_step::<Libm>(
+            step,
+            zoom,
+            rotation,
+            self.stroke.random,
+            |inputs, values| {
+                mappings.evaluate(inputs, values);
+                [setting::OFFSET_BY_SPEED_SLOWNESS, setting::DIRECTION_FILTER]
+                    .map(|index| mappings.is_constant(index))
+            },
+            |inputs, rotation, dab_angle| {
+                if should_print {
+                    print_inputs(inputs, rotation, dab_angle);
+                }
+            },
+        );
     }
 }
 
@@ -341,9 +304,10 @@ pub unsafe extern "C" fn mypaint_dynamics_advance(
 pub unsafe extern "C" fn mypaint_dynamics_update(
     owner: *mut BrushState,
     step: *const StrokeStep,
-    context: *const StepContext,
+    zoom: f32,
+    rotation: f32,
 ) {
-    unsafe { apply_step(&mut *owner, &*step, &*context) };
+    unsafe { (&mut *owner).apply_step(&*step, zoom, rotation) };
 }
 
 #[unsafe(no_mangle)]

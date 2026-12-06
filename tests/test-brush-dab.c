@@ -64,11 +64,46 @@ test_pickup_reenters_brush(void *user_data)
     return expect_true(passed, "Draw callbacks use the angle set by the sampling callback");
 }
 
+static int
+test_stroke_clock_and_reset(void *user_data)
+{
+    MyPaintBrush *brush = mypaint_brush_new();
+    if (!brush) return FALSE;
+    ReentrantSurface surface = {
+        .surface = {.get_color = get_color, .draw_dab = draw_dab},
+        .brush = brush,
+        .angle_matches = TRUE,
+    };
+    mypaint_brush_from_defaults(brush);
+    mypaint_brush_set_base_value(brush, MYPAINT_BRUSH_SETTING_DABS_PER_BASIC_RADIUS, 0.0f);
+    mypaint_brush_set_base_value(brush, MYPAINT_BRUSH_SETTING_DABS_PER_ACTUAL_RADIUS, 0.0f);
+    mypaint_brush_set_base_value(brush, MYPAINT_BRUSH_SETTING_DABS_PER_SECOND, 100.0f);
+
+    const int split = mypaint_brush_stroke_to(
+        brush, &surface.surface, 0, 0, 0.75f, 0, 0, 0.0625, 1, 0, 0, FALSE);
+    int passed = split && !surface.dabs;
+    mypaint_brush_stroke_to(brush, &surface.surface, 1, 0, 0.75f, 0, 0, 0.0625, 1, 0, 0, FALSE);
+    mypaint_brush_stroke_to(brush, &surface.surface, 2, 0, 0.75f, 0, 0, 0.0625, 1, 0, 0, FALSE);
+    passed &= surface.dabs > 0 && mypaint_brush_get_total_stroke_painting_time(brush) == 0.0625;
+
+    mypaint_brush_new_stroke(brush);
+    passed &= mypaint_brush_get_total_stroke_painting_time(brush) == 0.0;
+
+    const unsigned dabs = surface.dabs;
+    mypaint_brush_reset(brush);
+    passed &= mypaint_brush_stroke_to(
+        brush, &surface.surface, 3, 0, 0.75f, 0, 0, 0.125, 1, 0, 0, FALSE) != 0;
+    passed &= surface.dabs == dabs && mypaint_brush_get_total_stroke_painting_time(brush) == 0.0;
+    mypaint_brush_unref(brush);
+    return expect_true(passed, "Stroke time tracks painting events and a queued reset draws no dab");
+}
+
 int
 main(int argc, char **argv)
 {
     TestCase test_cases[] = {
         {"/brush/dab/reentrant-pickup", test_pickup_reenters_brush, NULL},
+        {"/brush/stroke/clock-and-reset", test_stroke_clock_and_reset, NULL},
     };
     return test_cases_run(argc, argv, test_cases, TEST_CASES_NUMBER(test_cases), 0);
 }

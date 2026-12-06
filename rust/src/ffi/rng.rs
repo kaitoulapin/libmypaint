@@ -6,7 +6,7 @@
 //! A handle must refer to a live generator allocated by rng_double_new.
 //! Calls that use the handle require exclusive access to that generator.
 
-use crate::{brush::geometry::gaussian, rng::BrushRng};
+use crate::{brush::geometry::gaussian, rng::FfiRng};
 use core::ffi::{c_int, c_long, c_void};
 use core::{mem, ptr, slice};
 
@@ -22,17 +22,17 @@ pub static ranf_arr_dummy: f64 = -1.0;
 pub static ranf_arr_started: f64 = -1.0;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rng_double_new(seed: c_long) -> *mut BrushRng {
+pub extern "C" fn rng_double_new(seed: c_long) -> *mut FfiRng {
     // C owns an opaque handle. malloc provides the required alignment.
-    let rng = unsafe { malloc(mem::size_of::<BrushRng>()) }.cast::<BrushRng>();
+    let rng = unsafe { malloc(mem::size_of::<FfiRng>()) }.cast::<FfiRng>();
     if !rng.is_null() {
-        unsafe { rng.write(BrushRng::new(seed.into())) };
+        unsafe { rng.write(FfiRng::new(seed.into())) };
     }
     rng
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rng_double_free(rng: *mut BrushRng) {
+pub unsafe extern "C" fn rng_double_free(rng: *mut FfiRng) {
     if !rng.is_null() {
         unsafe {
             ptr::drop_in_place(rng);
@@ -42,30 +42,30 @@ pub unsafe extern "C" fn rng_double_free(rng: *mut BrushRng) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rng_double_set_seed(rng: *mut BrushRng, seed: c_long) {
+pub unsafe extern "C" fn rng_double_set_seed(rng: *mut FfiRng, seed: c_long) {
     unsafe { (*rng).set_seed(seed.into()) };
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rng_double_next(rng: *mut BrushRng) -> f64 {
+pub unsafe extern "C" fn rng_double_next(rng: *mut FfiRng) -> f64 {
     unsafe { (*rng).next_f64() }
 }
 
 /// # Safety
 /// `rng` must be a live generator with exclusive access for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rand_gauss(rng: *mut BrushRng) -> f32 {
+pub unsafe extern "C" fn rand_gauss(rng: *mut FfiRng) -> f32 {
     let rng = unsafe { &mut *rng };
     gaussian(|| rng.next_f64())
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rng_double_cycle(rng: *mut BrushRng) -> f64 {
+pub unsafe extern "C" fn rng_double_cycle(rng: *mut FfiRng) -> f64 {
     unsafe { (*rng).next_cycle() }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rng_double_get_array(rng: *mut BrushRng, out: *mut f64, n: c_int) {
+pub unsafe extern "C" fn rng_double_get_array(rng: *mut FfiRng, out: *mut f64, n: c_int) {
     if n < 10 || n as usize > isize::MAX as usize / mem::size_of::<f64>() {
         return;
     }
