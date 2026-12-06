@@ -620,6 +620,8 @@ void get_color (MyPaintSurface *surface, float x, float y,
     // in the dab to avoid biasing.
     const int sample_interval = radius <= 2.0f ? 1 : (int)(radius * 7);
     const float random_sample_rate = 1.0f / (7 * radius);
+    const int random_sample_threshold = paint < 0.0f || sample_interval == 1
+        ? 0 : (int)(random_sample_rate * RAND_MAX);
 
     #pragma omp parallel for schedule(static) if(self->threadsafe_tile_requests && tiles_n > 3)
     for (int ty = ty1; ty <= ty2; ty++) {
@@ -642,16 +644,21 @@ void get_color (MyPaintSurface *surface, float x, float y,
         // first, we calculate the mask (opacity for each pixel)
         uint16_t mask[MYPAINT_TILE_SIZE*MYPAINT_TILE_SIZE+2*MYPAINT_TILE_SIZE];
 
-        render_dab_mask_with_length(mask, x - tx*MYPAINT_TILE_SIZE,
-                                    y - ty*MYPAINT_TILE_SIZE, radius, hardness,
-                                    softness, aspect_ratio, angle);
+        const size_t mask_length = render_dab_mask_with_length(mask,
+            x - tx*MYPAINT_TILE_SIZE, y - ty*MYPAINT_TILE_SIZE, radius, hardness,
+            softness, aspect_ratio, angle);
 
         // TODO: try atomic operations instead
         #pragma omp critical
         {
-        get_color_pixels_accumulate (
-          mask, rgba_p, &sum_weight, &sum_r, &sum_g, &sum_b, &sum_a, paint,
-          sample_interval, random_sample_rate);
+          if (paint < 0.0f) {
+            get_color_pixels_legacy(mask, rgba_p, &sum_weight, &sum_r, &sum_g, &sum_b, &sum_a);
+          } else {
+            mypaint_sample_color_tile(mask, mask_length, rgba_p,
+                                      MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
+                                      &sum_weight, &sum_r, &sum_g, &sum_b, &sum_a, paint,
+                                      sample_interval, random_sample_threshold);
+          }
         }
 
         mypaint_tiled_surface_tile_request_end(self, &request_data);

@@ -167,6 +167,62 @@ pub(crate) fn spectral_to_rgb(spectral: &[f32]) -> [f32; 3] {
     [r, g, b].map(|sum| ((f64::from(sum) - EPSILON) / f64::from(OFFSET)).clamp(0.0, 1.0) as f32)
 }
 
+#[inline(always)]
+fn log_reflectance(rgb: [f32; 3]) -> [f32; PACKED_BANDS] {
+    let mut reflectance = upsample(rgb);
+    for channel in &mut reflectance {
+        *channel = fast_pow::log2(*channel);
+    }
+    reflectance
+}
+
+#[inline(always)]
+fn mix_reflectance(
+    mut top: [f32; PACKED_BANDS],
+    bottom: &mut [f32; PACKED_BANDS],
+    top_fraction: f32,
+    bottom_fraction: f32,
+) {
+    for band in &mut top {
+        *band = fast_pow::exp2(top_fraction * *band);
+    }
+    for (band, top) in bottom.iter_mut().zip(top) {
+        *band = top * fast_pow::exp2(bottom_fraction * fast_pow::log2(*band));
+    }
+}
+
+/// Running reflectance for a tile's weighted color samples.
+pub(crate) struct SampledReflectance([f32; PACKED_BANDS]);
+
+impl SampledReflectance {
+    pub(crate) const EMPTY: Self = Self([0.0; PACKED_BANDS]);
+
+    #[inline]
+    pub(crate) fn from_rgb(rgb: [f32; 3]) -> Self {
+        Self(upsample(rgb))
+    }
+
+    #[inline]
+    pub(crate) fn add_sample(
+        &mut self,
+        rgb: [f32; 3],
+        sample_fraction: f32,
+        previous_fraction: f32,
+    ) {
+        mix_reflectance(
+            log_reflectance(rgb),
+            &mut self.0,
+            sample_fraction,
+            previous_fraction,
+        );
+    }
+
+    #[inline]
+    pub(crate) fn to_rgb(&self) -> [f32; 3] {
+        spectral_to_rgb(&self.0)
+    }
+}
+
 /// Pigment and opacity shared by all covered pixels in a dab.
 pub(crate) struct Paint {
     color: [u16; 3],
@@ -187,13 +243,7 @@ impl Paint {
         Self {
             color,
             // The source reflectance and its logarithm are constant across the dab.
-            log_reflectance: {
-                let mut reflectance = upsample(straight);
-                for channel in &mut reflectance {
-                    *channel = fast_pow::log2(*channel);
-                }
-                reflectance
-            },
+            log_reflectance: log_reflectance(straight),
             opacity,
         }
     }
@@ -304,13 +354,12 @@ impl Paint {
         // The last two internal bands pad the SIMD groups. The projection
         // only sees the ten bands in TO_RGB.
         let mut mixed: [f32; PACKED_BANDS] = upsample(background);
-        let mut top = self.log_reflectance;
-        for band in &mut top {
-            *band = fast_pow::exp2(top_fraction * *band);
-        }
-        for (band, top) in mixed.iter_mut().zip(top) {
-            *band = top * fast_pow::exp2(bottom_fraction * fast_pow::log2(*band));
-        }
+        mix_reflectance(
+            self.log_reflectance,
+            &mut mixed,
+            top_fraction,
+            bottom_fraction,
+        );
         spectral_to_rgb(&mixed)
     }
 }

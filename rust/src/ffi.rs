@@ -8,6 +8,7 @@ mod dab_mask;
 mod mapping;
 mod pigment;
 mod rng;
+mod sampling;
 
 #[cfg(not(test))]
 unsafe extern "C" {

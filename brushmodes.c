@@ -19,7 +19,6 @@
 #include <stdlib.h>
 #include <assert.h>
 #include <math.h>
-#include "fastapprox/fastpow.h"
 
 #include "brushmodes.h"
 #include "helpers.h"
@@ -232,139 +231,24 @@ void draw_dab_pixels_BlendMode_LockAlpha (uint16_t * mask,
   }
 };
 
-void get_color_pixels_legacy (
-    uint16_t * mask,
-    uint16_t * rgba,
-    float * sum_weight,
-    float * sum_r,
-    float * sum_g,
-    float * sum_b,
-    float * sum_a
-    )
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+void mypaint_sample_color_terminated(const uint16_t *mask, const uint16_t *rgba,
+                                      float *sum_weight, float *sum_r, float *sum_g,
+                                      float *sum_b, float *sum_a, float paint,
+                                      uint16_t sample_interval, int random_sample_threshold);
+
+void get_color_pixels_accumulate(uint16_t *mask, uint16_t *rgba,
+                                 float *sum_weight, float *sum_r, float *sum_g,
+                                 float *sum_b, float *sum_a, float paint,
+                                 uint16_t sample_interval, float random_sample_rate)
 {
-    // The sum of a 64x64 tile fits into a 32 bit integer, but the sum
-    // of an arbitrary number of tiles may not fit. We assume that we
-    // are processing a single tile at a time, so we can use integers.
-    // But for the result we need floats.
-    uint32_t weight = 0;
-    uint32_t r = 0;
-    uint32_t g = 0;
-    uint32_t b = 0;
-    uint32_t a = 0;
-
-    while (1) {
-        for (; mask[0]; mask++, rgba+=4) {
-            uint32_t opa = mask[0];
-            weight += opa;
-            r      += opa*rgba[0]/(1<<15);
-            g      += opa*rgba[1]/(1<<15);
-            b      += opa*rgba[2]/(1<<15);
-            a      += opa*rgba[3]/(1<<15);
-
-        }
-        if (!mask[1]) break;
-        rgba += mask[1];
-        mask += 2;
+    if (paint < 0.0f) {
+        get_color_pixels_legacy(mask, rgba, sum_weight, sum_r, sum_g, sum_b, sum_a);
+        return;
     }
-
-    // convert integer to float outside the performance critical loop
-    *sum_weight += weight;
-    *sum_r += r;
-    *sum_g += g;
-    *sum_b += b;
-    *sum_a += a;
-};
-
-// Sum up the color/alpha components inside the masked region.
-// Called by get_color().
-//
-// The sample interval guarantees that every n pixels are sampled in
-// the provided mask segment.
-// Setting the interval to 1 means that all pixels will be sampled,
-// but note that this may result in large rounding errors.
-//
-// The sample rate is the probability of any pixel being sampled,
-// with the exception of the guaranteed ones. Range: 0.0..1.0.
-// The random sample rate can be set to 0, in which case no random
-// sampling will occur.
-void get_color_pixels_accumulate (uint16_t * mask,
-                                  uint16_t * rgba,
-                                  float * sum_weight,
-                                  float * sum_r,
-                                  float * sum_g,
-                                  float * sum_b,
-                                  float * sum_a,
-                                  float paint,
-                                  uint16_t sample_interval,
-                                  float random_sample_rate
-                                  ) {
-  // Fall back to legacy sampling if using static 0 paint setting
-  // Indicated by passing a negative paint factor (normal range 0..1)
-  if (paint < 0.0) {
-      get_color_pixels_legacy(mask, rgba, sum_weight, sum_r, sum_g, sum_b, sum_a);
-      return;
-  }
-
-  // Sample the canvas as additive and subtractive
-  // According to paint parameter
-  // Average the results normally
-  // Only sample a partially random subset of pixels
-
-  float avg_spectral[10] = {0};
-  float avg_rgb[3] = {*sum_r, *sum_g, *sum_b};
-  if (paint > 0.0f) {
-    rgb_to_spectral(*sum_r, *sum_g, *sum_b, avg_spectral);
-  }
-
-  // Rolling counter determining which pixels to sample
-  // This sampling _is_ biased (but hopefully not too bad).
-  // Ideally, the selection of pixels to be sampled should
-  // be determined before this function is called.
-  uint16_t interval_counter = 0;
-  const int random_sample_threshold = (int)(random_sample_rate * RAND_MAX);
-
-  while (1) {
-    for (; mask[0]; mask++, rgba+=4) {
-      // Sample every n pixels, and a percentage of the rest.
-      // At least one pixel (the first) will always be sampled.
-      if (interval_counter == 0 || rand() < random_sample_threshold) {
-
-        float a = (float)mask[0] * rgba[3] / (1 << 30);
-        float alpha_sums = a + *sum_a;
-        *sum_weight += (float)mask[0] / (1 << 15);
-        float fac_a, fac_b;
-        fac_a = fac_b = 1.0f;
-        if (alpha_sums > 0.0f) {
-          fac_a = a / alpha_sums;
-          fac_b = 1.0 - fac_a;
-        }
-        if (paint > 0.0f && rgba[3] > 0) {
-          float spectral[10] = {0};
-          rgb_to_spectral((float)rgba[0] / rgba[3], (float)rgba[1] / rgba[3], (float)rgba[2] / rgba[3], spectral);
-
-          for (int i = 0; i < 10; i++) {
-            avg_spectral[i] = fastpow(spectral[i], fac_a) * fastpow(avg_spectral[i], fac_b);
-          }
-        }
-        if (paint < 1.0f && rgba[3] > 0) {
-          for (int i = 0; i < 3; i++) {
-            avg_rgb[i] = (float)rgba[i] * fac_a / rgba[3] + (float)avg_rgb[i] * fac_b;
-          }
-        }
-        *sum_a += a;
-      }
-      interval_counter = (interval_counter + 1) % sample_interval;
-    }
-    if (!mask[1]) break;
-    rgba += mask[1];
-    mask += 2;
-  }
-  // Convert the spectral average to rgb and write the result
-  // back weighted with the rgb average.
-  float spec_rgb[3] = {0};
-  spectral_to_rgb(avg_spectral, spec_rgb);
-
-  *sum_r = spec_rgb[0] * paint + (1.0 - paint) * avg_rgb[0];
-  *sum_g = spec_rgb[1] * paint + (1.0 - paint) * avg_rgb[1];
-  *sum_b = spec_rgb[2] * paint + (1.0 - paint) * avg_rgb[2];
-};
+    const int threshold = sample_interval <= 1 ? 0 : (int)(random_sample_rate * RAND_MAX);
+    mypaint_sample_color_terminated(mask, rgba, sum_weight, sum_r, sum_g, sum_b, sum_a,
+                                    paint, sample_interval, threshold);
+}
