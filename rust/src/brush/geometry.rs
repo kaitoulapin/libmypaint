@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2007-2011 Martin Renold <martinxyz@gmx.ch> et. al.
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-//! Dab position and radius before the brush samples the canvas.
+//! Dab geometry for canvas sampling and drawing.
 
 use core::f64::consts::PI;
 
@@ -43,6 +43,11 @@ pub(crate) struct Dab {
     pub opacity: f32,
 }
 
+pub(crate) struct DabEdge {
+    pub hardness: f32,
+    pub softness: f32,
+}
+
 #[repr(C)]
 pub(crate) struct Motion {
     pub velocity: Point,
@@ -75,7 +80,11 @@ pub(crate) fn directional_offsets<M: Math>(
     settings: &DirectionalOffsets,
     base_radius: f32,
 ) -> Point {
-    let multiplier = M::exp(settings.log_multiplier);
+    let multiplier = if settings.log_multiplier == 0.0 {
+        1.0
+    } else {
+        M::exp(settings.log_multiplier)
+    };
     // Logarithmic mappings can overflow the multiplier.
     if !multiplier.is_finite() {
         return Point { x: 0.0, y: 0.0 };
@@ -183,6 +192,83 @@ pub(crate) fn prepare<M: Math>(
     }
 }
 
+/// Adjusts the drawn edge after the brush has sampled the canvas.
+#[inline]
+pub(crate) fn finalize(
+    dab: &mut Dab,
+    hardness: f32,
+    softness: f32,
+    min_fadeout: f32,
+    snap: f32,
+) -> DabEdge {
+    let mut hardness = hardness.clamp(0.0, 1.0);
+    let softness = softness.clamp(0.0, 1.0);
+    let radius = f64::from(dab.radius);
+    let fadeout = radius * (1.0 - f64::from(hardness));
+    if (fadeout as f32) < min_fadeout {
+        // Increase the fadeout while keeping the optical radius fixed.
+        let optical_radius = (radius - fadeout / 2.0) as f32;
+        let half_fadeout = f64::from(min_fadeout) / 2.0;
+        hardness = ((f64::from(optical_radius) - half_fadeout)
+            / (f64::from(optical_radius) + half_fadeout)) as f32;
+        dab.radius = if (0.5..=1.0).contains(&hardness) {
+            // By Sterbenz's lemma the subtraction is exact in this range.
+            // Binary32 division then rounds to the same result as narrowing
+            // the original binary64 quotient.
+            min_fadeout / (1.0 - hardness)
+        } else {
+            (f64::from(min_fadeout) / (1.0 - f64::from(hardness))) as f32
+        };
+    }
+
+    if snap > 0.0 {
+        dab.position.x += (pixel_center(dab.position.x) - dab.position.x) * snap;
+        dab.position.y += (pixel_center(dab.position.y) - dab.position.y) * snap;
+        let mut radius = snapped_radius(dab.radius);
+        if f64::from(snap) > 0.9999 {
+            // Keep fully snapped edges from painting unintended neighbors.
+            radius = (f64::from(radius) - 0.0001) as f32;
+        }
+        dab.radius += (radius - dab.radius) * snap;
+    }
+
+    DabEdge { hardness, softness }
+}
+
+// Finite binary32 values at or above this magnitude are already integral.
+const INTEGRAL_MAGNITUDE: f32 = 8_388_608.0;
+
+#[inline]
+fn nearest_integer(magnitude: f32) -> f32 {
+    (magnitude + INTEGRAL_MAGNITUDE) - INTEGRAL_MAGNITUDE
+}
+
+#[inline]
+fn pixel_center(position: f32) -> f32 {
+    let magnitude = position.abs();
+    if magnitude < INTEGRAL_MAGNITUDE {
+        let integer = nearest_integer(magnitude).copysign(position);
+        integer + if integer > position { -0.5 } else { 0.5 }
+    } else {
+        position + 0.5
+    }
+}
+
+#[inline]
+fn snapped_radius(radius: f32) -> f32 {
+    let diameter = radius * 2.0;
+    if diameter < 1.5 {
+        0.5
+    } else if diameter < INTEGRAL_MAGNITUDE {
+        let rounded = nearest_integer(diameter);
+        // The halfway case must round upward even if the addition chose even.
+        let increment = if diameter - rounded >= 0.5 { 1.0 } else { 0.0 };
+        (rounded + increment) * 0.5
+    } else {
+        diameter * 0.5
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,5 +328,31 @@ mod tests {
         assert_eq!(draws, 12);
         assert_eq!([dab.position.x, dab.position.y], [1.0, 2.0]);
         assert_eq!([dab.radius, dab.opacity], [1.0, 0.2]);
+    }
+
+    #[test]
+    fn full_snap_rounds_radius_ties_and_negative_pixel_centers() {
+        let mut dab = Dab {
+            position: Point { x: -0.25, y: -1.75 },
+            radius: 1.25,
+            opacity: 1.0,
+        };
+        let edge = finalize(&mut dab, 0.5, 2.0, 0.0, 1.0);
+        assert_eq!(
+            [dab.position.x, dab.position.y, dab.radius],
+            [-0.5, -1.5, 1.4999]
+        );
+        assert_eq!([edge.hardness, edge.softness], [0.5, 1.0]);
+    }
+
+    #[test]
+    fn feathering_changes_the_radius_before_snapping() {
+        let mut dab = Dab {
+            position: Point { x: 0.5, y: 0.5 },
+            radius: 1.125,
+            opacity: 1.0,
+        };
+        finalize(&mut dab, 1.0, 0.0, 0.75, 1.0);
+        assert_eq!(dab.radius, 1.4999);
     }
 }

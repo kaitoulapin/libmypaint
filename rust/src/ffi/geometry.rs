@@ -3,6 +3,7 @@
 
 use crate::brush::geometry::{self, Dab, DirectionalOffsets, Math, Motion, Point};
 use crate::rng::BrushRng;
+use core::ffi::{c_int, c_void};
 
 unsafe extern "C" {
     fn expf(value: f32) -> f32;
@@ -59,4 +60,92 @@ pub unsafe extern "C" fn mypaint_prepare_dab_geometry(
         base_radius_log,
         || rng.next_f64(),
     );
+}
+
+type DrawDab = unsafe extern "C" fn(
+    surface: *mut c_void,
+    x: f32,
+    y: f32,
+    radius: f32,
+    red: f32,
+    green: f32,
+    blue: f32,
+    opacity: f32,
+    hardness: f32,
+    softness: f32,
+    eraser_alpha: f32,
+    ratio: f32,
+    angle: f32,
+    lock_alpha: f32,
+    colorize: f32,
+    posterize: f32,
+    posterize_num: f32,
+    paint: f32,
+) -> c_int;
+
+#[repr(C)]
+pub struct DabDrawContext {
+    surface: *mut c_void,
+    draw: DrawDab,
+    min_fadeout: f32,
+    snap: f32,
+}
+
+/// # Safety
+/// `context` must point to initialized settings and a live drawing callback.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_finalize_and_draw_dab(
+    context: *const DabDrawContext,
+    x: f32,
+    y: f32,
+    radius: f32,
+    red: f32,
+    green: f32,
+    blue: f32,
+    opacity: f32,
+    hardness: f32,
+    softness: f32,
+    eraser_alpha: f32,
+    ratio: f32,
+    angle: f32,
+    lock_alpha: f32,
+    colorize: f32,
+    posterize: f32,
+    posterize_num: f32,
+    paint: f32,
+) -> c_int {
+    let &DabDrawContext {
+        surface,
+        draw,
+        min_fadeout,
+        snap,
+    } = unsafe { &*context };
+    let mut dab = Dab {
+        position: Point { x, y },
+        radius,
+        opacity,
+    };
+    let edge = geometry::finalize(&mut dab, hardness, softness, min_fadeout, snap);
+    unsafe {
+        draw(
+            surface,
+            dab.position.x,
+            dab.position.y,
+            dab.radius,
+            red,
+            green,
+            blue,
+            opacity,
+            edge.hardness,
+            edge.softness,
+            eraser_alpha,
+            ratio,
+            angle,
+            lock_alpha,
+            colorize,
+            posterize,
+            posterize_num,
+            paint,
+        )
+    }
 }

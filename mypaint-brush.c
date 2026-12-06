@@ -634,6 +634,22 @@ __attribute__((visibility("hidden")))
 void mypaint_prepare_dab_geometry(DabGeometry *dab, const DirectionalOffsetSettings *direction,
                                   const DabMotion *motion, RngDouble *rng, float base_radius_log);
 
+typedef struct {
+    MyPaintSurface *surface;
+    MyPaintSurfaceDrawDabFunction draw;
+    float min_fadeout, snap;
+} DabDrawContext;
+
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+int mypaint_finalize_and_draw_dab(
+    const DabDrawContext *context,
+    float x, float y, float radius, float red, float green, float blue,
+    float opaque, float hardness, float softness, float eraser_target_alpha,
+    float ratio, float angle, float lock_alpha, float colorize,
+    float posterize, float posterize_num, float paint);
+
 static DirectionalOffsetSettings
 read_directional_offsets(const MyPaintBrush *self, int brush_flip)
 {
@@ -1000,10 +1016,6 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
     };
     mypaint_prepare_dab_geometry(&geometry, &direction, &motion, self->rng,
                                 BASEVAL(self, RADIUS_LOGARITHMIC));
-    float x = geometry.position.x;
-    float y = geometry.position.y;
-    float radius = geometry.radius;
-    opaque = geometry.opacity;
 
     const float paint_factor = SETTING(self, PAINT_MODE);
     const gboolean paint_setting_constant = mypaint_mapping_is_constant(self->settings[MYPAINT_BRUSH_SETTING_PAINT_MODE]);
@@ -1023,7 +1035,8 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
         (SETTING(self, SMUDGE) != 0.0 || !mypaint_mapping_is_constant(self->settings[MYPAINT_BRUSH_SETTING_SMUDGE]))) {
         float* const bucket = fetch_smudge_bucket(self);
         gboolean return_early = update_smudge_color(
-            self, surface, bucket, smudge_length, ROUND(x), ROUND(y), radius, legacy_smudge, paint_factor);
+            self, surface, bucket, smudge_length, ROUND(geometry.position.x), ROUND(geometry.position.y),
+            geometry.radius, legacy_smudge, paint_factor);
         if (return_early) {
           return FALSE;
         }
@@ -1055,54 +1068,6 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
                                    hue, hsv_saturation, value, lightness, hsl_saturation);
     }
 
-    float hardness = CLAMP(SETTING(self, HARDNESS), 0.0f, 1.0f);
-    float softness = CLAMP(SETTING(self, SOFTNESS), 0.0f, 1.0f);
-
-    // anti-aliasing attempt (works surprisingly well for ink brushes)
-    float current_fadeout_in_pixels = radius * (1.0 - hardness);
-    float min_fadeout_in_pixels = SETTING(self, ANTI_ALIASING);
-    if (current_fadeout_in_pixels < min_fadeout_in_pixels) {
-      // need to soften the brush (decrease hardness), but keep optical radius
-      // so we tune both radius and hardness, to get the desired fadeout_in_pixels
-      float current_optical_radius = radius - (1.0 - hardness)*radius/2.0;
-
-      // Equation 1: (new fadeout must be equal to min_fadeout)
-      //   min_fadeout_in_pixels = radius_new*(1.0 - hardness_new)
-      // Equation 2: (optical radius must remain unchanged)
-      //   current_optical_radius = radius_new - (1.0-hardness_new)*radius_new/2.0
-      //
-      // Solved Equation 1 for hardness_new, using Equation 2: (thanks to mathomatic)
-      float hardness_new = ((current_optical_radius - (min_fadeout_in_pixels/2.0))/(current_optical_radius + (min_fadeout_in_pixels/2.0)));
-      // Using Equation 1:
-      float radius_new = (min_fadeout_in_pixels/(1.0 - hardness_new));
-
-      hardness = hardness_new;
-      radius = radius_new;
-    }
-
-    // snap to pixel
-    float snapToPixel = SETTING(self, SNAP_TO_PIXEL);
-    if (snapToPixel > 0.0)
-    {
-      // linear interpolation between non-snapped and snapped
-      const float snapped_x = floor(x) + 0.5;
-      const float snapped_y = floor(y) + 0.5;
-      x = x + (snapped_x - x) * snapToPixel;
-      y = y + (snapped_y - y) * snapToPixel;
-
-      float snapped_radius = roundf(radius * 2.0) / 2.0;
-      if (snapped_radius < 0.5)
-        snapped_radius = 0.5;
-
-      if (snapToPixel > 0.9999 )
-      {
-        snapped_radius -= 0.0001; // this fixes precision issues where
-                                  // neighbor pixels could be wrongly painted
-      }
-
-      radius = radius + (snapped_radius - radius) * snapToPixel;
-    }
-
     const float dab_ratio = STATE(self, ACTUAL_ELLIPTICAL_DAB_RATIO);
     const float dab_angle = STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE);
     const float lock_alpha = SETTING(self, LOCK_ALPHA);
@@ -1110,9 +1075,14 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
     const float posterize = SETTING(self, POSTERIZE);
     const float posterize_num = SETTING(self, POSTERIZE_NUM);
 
-    return mypaint_surface_draw_dab (
-        surface, x, y, radius, color.red, color.green, color.blue, opaque, hardness, softness, eraser_target_alpha,
-        dab_ratio, dab_angle, lock_alpha, colorize, posterize, posterize_num, paint_factor);
+    assert(surface->draw_dab);
+    const DabDrawContext draw = {
+        surface, surface->draw_dab, SETTING(self, ANTI_ALIASING), SETTING(self, SNAP_TO_PIXEL),
+    };
+    return mypaint_finalize_and_draw_dab(
+        &draw, geometry.position.x, geometry.position.y, geometry.radius,
+        color.red, color.green, color.blue, geometry.opacity, SETTING(self, HARDNESS), SETTING(self, SOFTNESS),
+        eraser_target_alpha, dab_ratio, dab_angle, lock_alpha, colorize, posterize, posterize_num, paint_factor);
   }
 
   // How many dabs will be drawn between the current and the next (x, y, +dt) position?
