@@ -4,3 +4,4 @@
 //! Pixel operations on drawing surfaces.
 
 pub(crate) mod blend;
+pub(crate) mod dab_mask;

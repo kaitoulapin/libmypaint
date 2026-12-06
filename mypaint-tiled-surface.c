@@ -223,275 +223,25 @@ mypaint_tile_request_init(MyPaintTileRequest *data, int level,
     data->mipmap_level = level;
 }
 
-// Must be threadsafe
-static inline float
-calculate_r_sample(float x, float y, float aspect_ratio,
-                      float sn, float cs)
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+size_t mypaint_render_dab_mask(uint16_t *mask, int tile_size,
+                               float x, float y, float radius, float hardness,
+                               float softness, float aspect_ratio, float cs, float sn);
+
+static inline size_t
+render_dab_mask_with_length(uint16_t *mask, float x, float y, float radius, float hardness,
+                            float softness, float aspect_ratio, float angle)
 {
-    const float yyr=(y*cs-x*sn)*aspect_ratio;
-    const float xxr=y*sn+x*cs;
-    const float r = (yyr*yyr + xxr*xxr);
-    return r;
+    assert(!(hardness <= 0.0f));
+    // Preserve the platform's libm and the original rounding of the angle.
+    const float angle_rad = angle / 360 * 2 * M_PI;
+    const float cs = cos(angle_rad);
+    const float sn = sin(angle_rad);
+    return mypaint_render_dab_mask(mask, MYPAINT_TILE_SIZE, x, y, radius, hardness,
+                                  softness, aspect_ratio, cs, sn);
 }
-
-static inline float
-calculate_rr(int xp, int yp, float x, float y, float aspect_ratio,
-                      float sn, float cs, float one_over_radius2)
-{
-    // code duplication, see brush::count_dabs_to()
-    const float yy = (yp + 0.5f - y);
-    const float xx = (xp + 0.5f - x);
-    const float yyr=(yy*cs-xx*sn)*aspect_ratio;
-    const float xxr=yy*sn+xx*cs;
-    const float rr = (yyr*yyr + xxr*xxr) * one_over_radius2;
-    // rr is in range 0.0..1.0*sqrt(2)
-    return rr;
-}
-
-static inline float
-sign_point_in_line( float px, float py, float vx, float vy )
-{
-    return (px - vx) * (-vy) - (vx) * (py - vy);
-}
-
-static inline void
-closest_point_to_line( float lx, float ly, float px, float py, float *ox, float *oy )
-{
-    const float l2 = lx*lx + ly*ly;
-    const float ltp_dot = px*lx + py*ly;
-    const float t = ltp_dot / l2;
-    *ox = lx * t;
-    *oy = ly * t;
-}
-
-// Must be threadsafe
-//
-// This works by taking the visibility at the nearest point
-// and dividing by 1.0 + delta.
-//
-// - nearest point: point where the dab has more influence
-// - farthest point: point at a fixed distance away from
-//                   the nearest point
-// - delta: how much occluded is the farthest point relative
-//          to the nearest point
-static inline float
-calculate_rr_antialiased(int xp, int yp, float x, float y, float aspect_ratio,
-                      float sn, float cs, float one_over_radius2,
-                      float r_aa_start)
-{
-    // calculate pixel position and borders in a way
-    // that the dab's center is always at zero
-    float pixel_right = x - (float)xp;
-    float pixel_bottom = y - (float)yp;
-    float pixel_center_x = pixel_right - 0.5f;
-    float pixel_center_y = pixel_bottom - 0.5f;
-    float pixel_left = pixel_right - 1.0f;
-    float pixel_top = pixel_bottom - 1.0f;
-
-    float nearest_x, nearest_y; // nearest to origin, but still inside pixel
-    float farthest_x, farthest_y; // farthest from origin, but still inside pixel
-    float r_near, r_far, rr_near, rr_far;
-    // Dab's center is inside pixel?
-    if( pixel_left<0 && pixel_right>0 &&
-        pixel_top<0 && pixel_bottom>0 )
-    {
-        nearest_x = 0;
-        nearest_y = 0;
-        r_near = rr_near = 0;
-    }
-    else
-    {
-        closest_point_to_line( cs, sn, pixel_center_x, pixel_center_y, &nearest_x, &nearest_y );
-        nearest_x = CLAMP( nearest_x, pixel_left, pixel_right );
-        nearest_y = CLAMP( nearest_y, pixel_top, pixel_bottom );
-        // XXX: precision of "nearest" values could be improved
-        // by intersecting the line that goes from nearest_x/Y to 0
-        // with the pixel's borders here, however the improvements
-        // would probably not justify the perdormance cost.
-        r_near = calculate_r_sample( nearest_x, nearest_y, aspect_ratio, sn, cs );
-        rr_near = r_near * one_over_radius2;
-    }
-
-    // out of dab's reach?
-    if( rr_near > 1.0f )
-        return rr_near;
-
-    // check on which side of the dab's line is the pixel center
-    float center_sign = sign_point_in_line( pixel_center_x, pixel_center_y, cs, -sn );
-
-    // radius of a circle with area=1
-    //   A = pi * r * r
-    //   r = sqrt(1/pi)
-    const float rad_area_1 = sqrtf( 1.0f / M_PI );
-
-    // center is below dab
-    if( center_sign < 0 )
-    {
-        farthest_x = nearest_x - sn*rad_area_1;
-        farthest_y = nearest_y + cs*rad_area_1;
-    }
-    // above dab
-    else
-    {
-        farthest_x = nearest_x + sn*rad_area_1;
-        farthest_y = nearest_y - cs*rad_area_1;
-    }
-
-    r_far = calculate_r_sample( farthest_x, farthest_y, aspect_ratio, sn, cs );
-    rr_far = r_far * one_over_radius2;
-
-    // check if we can skip heavier AA
-    if( r_far < r_aa_start )
-        return (rr_far+rr_near) * 0.5f;
-
-    // calculate AA approximate
-    float visibilityNear = 1.0f - rr_near;
-    float delta = rr_far - rr_near;
-    float delta2 = 1.0f + delta;
-    visibilityNear /= delta2;
-
-    return 1.0f - visibilityNear;
-}
-
-static inline float
-calculate_opa(float rr, float hardness,
-              float segment1_offset, float segment1_slope,
-              float segment2_offset, float segment2_slope) {
-
-    const float fac = rr <= hardness ? segment1_slope : segment2_slope;
-    float opa = rr <= hardness ? segment1_offset : segment2_offset;
-    opa += rr*fac;
-
-    if (rr > 1.0f) {
-        opa = 0.0f;
-    }
-    #ifdef HEAVY_DEBUG
-    assert(isfinite(opa));
-    assert(opa >= 0.0f && opa <= 1.0f);
-    #endif
-    return opa;
-}
-
-// Must be threadsafe
-static size_t render_dab_mask_with_length (uint16_t * mask,
-                        float x, float y,
-                        float radius,
-                        float hardness,
-                        float softness,
-                        float aspect_ratio, float angle
-                        )
-{
-
-    hardness = CLAMP(hardness, 0.0, 1.0);
-    if (aspect_ratio<1.0) aspect_ratio=1.0;
-    assert(hardness != 0.0); // assured by caller
-
-    // For a graphical explanation, see:
-    // http://wiki.mypaint.info/Development/Documentation/Brushlib
-    //
-    // The hardness calculation is explained below:
-    //
-    // Dab opacity gradually fades out from the center (rr=0) to
-    // fringe (rr=1) of the dab. How exactly depends on the hardness.
-    // We use two linear segments, for which we pre-calculate slope
-    // and offset here.
-    //
-    // opa
-    // ^
-    // *   .
-    // |        *
-    // |          .
-    // +-----------*> rr = (distance_from_center/radius)^2
-    // 0           1
-    //
-
-    float segment1_offset = (1.f)*(1.f-softness);
-    float segment1_slope  = -(1.0f/hardness - 1.0f)*(1.f-softness);
-    float segment2_offset = hardness/(1.0f-hardness)*(1.f-softness);
-    float segment2_slope  = -hardness/(1.0f-hardness)*(1.f-softness);
-    // for hardness == 1.0, segment2 will never be used
-
-    float angle_rad=angle/360*2*M_PI;
-    float cs=cos(angle_rad);
-    float sn=sin(angle_rad);
-
-    const float r_fringe = radius + 1.0f; // +1.0 should not be required, only to be sure
-    int x0 = floor (x - r_fringe);
-    int y0 = floor (y - r_fringe);
-    int x1 = floor (x + r_fringe);
-    int y1 = floor (y + r_fringe);
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > MYPAINT_TILE_SIZE-1) x1 = MYPAINT_TILE_SIZE-1;
-    if (y1 > MYPAINT_TILE_SIZE-1) y1 = MYPAINT_TILE_SIZE-1;
-    const float one_over_radius2 = 1.0f/(radius*radius);
-
-    // Pre-calculate rr and put it in the mask.
-    // This an optimization that makes use of auto-vectorization
-    // OPTIMIZE: if using floats for the brush engine, store these directly in the mask
-    float rr_mask[MYPAINT_TILE_SIZE*MYPAINT_TILE_SIZE+2*MYPAINT_TILE_SIZE];
-
-    if (radius < 3.0f)
-    {
-      const float aa_border = 1.0f;
-      float r_aa_start = ((radius>aa_border) ? (radius-aa_border) : 0);
-      r_aa_start *= r_aa_start / aspect_ratio;
-
-      for (int yp = y0; yp <= y1; yp++) {
-        for (int xp = x0; xp <= x1; xp++) {
-          const float rr = calculate_rr_antialiased(xp, yp,
-                                  x, y, aspect_ratio,
-                                  sn, cs, one_over_radius2,
-                                  r_aa_start);
-          rr_mask[(yp*MYPAINT_TILE_SIZE)+xp] = rr;
-        }
-      }
-    }
-    else
-    {
-      for (int yp = y0; yp <= y1; yp++) {
-        for (int xp = x0; xp <= x1; xp++) {
-          const float rr = calculate_rr(xp, yp,
-                                  x, y, aspect_ratio,
-                                  sn, cs, one_over_radius2);
-          rr_mask[(yp*MYPAINT_TILE_SIZE)+xp] = rr;
-        }
-      }
-    }
-
-    // we do run length encoding: if opacity is zero, the next
-    // value in the mask is the number of pixels that can be skipped.
-    uint16_t * mask_p = mask;
-    int skip=0;
-
-    skip += y0*MYPAINT_TILE_SIZE;
-    for (int yp = y0; yp <= y1; yp++) {
-      skip += x0;
-
-      int xp;
-      for (xp = x0; xp <= x1; xp++) {
-        const float rr = rr_mask[(yp*MYPAINT_TILE_SIZE)+xp];
-        const float opa = calculate_opa(rr, hardness,
-                                  segment1_offset, segment1_slope,
-                                  segment2_offset, segment2_slope);
-        const uint16_t opa_ = opa * (1<<15);
-        if (!opa_) {
-          skip++;
-        } else {
-          if (skip) {
-            *mask_p++ = 0;
-            *mask_p++ = skip*4;
-            skip = 0;
-          }
-          *mask_p++ = opa_;
-        }
-      }
-      skip += MYPAINT_TILE_SIZE-xp;
-    }
-    *mask_p++ = 0;
-    *mask_p++ = 0;
-    return (size_t)(mask_p - mask);
-  }
 
 void
 render_dab_mask(uint16_t *mask, float x, float y, float radius, float hardness,
@@ -891,14 +641,9 @@ void get_color (MyPaintSurface *surface, float x, float y,
         // first, we calculate the mask (opacity for each pixel)
         uint16_t mask[MYPAINT_TILE_SIZE*MYPAINT_TILE_SIZE+2*MYPAINT_TILE_SIZE];
 
-        render_dab_mask(mask,
-                        x - tx*MYPAINT_TILE_SIZE,
-                        y - ty*MYPAINT_TILE_SIZE,
-                        radius,
-                        hardness,
-                        softness,
-                        aspect_ratio, angle
-                        );
+        render_dab_mask_with_length(mask, x - tx*MYPAINT_TILE_SIZE,
+                                    y - ty*MYPAINT_TILE_SIZE, radius, hardness,
+                                    softness, aspect_ratio, angle);
 
         // TODO: try atomic operations instead
         #pragma omp critical
