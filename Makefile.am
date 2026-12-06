@@ -132,12 +132,14 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_SOURCES = $(libmypaint_public_HE
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LIBADD = rust-ffi.lo
 
 rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.rs \
-	rust/src/brush.rs rust/src/brush/color.rs rust/src/brush/mapping.rs rust/src/brush/smudge.rs \
+	rust/src/brush.rs rust/src/brush/color.rs rust/src/brush/geometry.rs \
+	rust/src/brush/mapping.rs rust/src/brush/smudge.rs \
 	rust/src/surface.rs rust/src/surface/blend.rs rust/src/surface/dab_mask.rs \
 	rust/src/surface/pigment.rs rust/src/surface/pigment/fast_pow.rs \
 	rust/src/surface/sampling.rs \
 	rust/src/rng.rs rust/src/rng/knuth.rs rust/src/rng/xoshiro256_plus.rs \
-	rust/src/ffi.rs rust/src/ffi/blend.rs rust/src/ffi/color.rs rust/src/ffi/dab_mask.rs rust/src/ffi/mapping.rs \
+	rust/src/ffi.rs rust/src/ffi/blend.rs rust/src/ffi/color.rs rust/src/ffi/dab_mask.rs \
+	rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
 	rust/src/ffi/pigment.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs
 
 dist_pkgdata_DATA = COPYING

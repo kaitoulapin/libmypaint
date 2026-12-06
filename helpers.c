@@ -24,16 +24,6 @@
 #include <math.h>
 #include "helpers.h"
 
-float rand_gauss (RngDouble * rng)
-{
-  double sum = 0.0;
-  sum += rng_double_next(rng);
-  sum += rng_double_next(rng);
-  sum += rng_double_next(rng);
-  sum += rng_double_next(rng);
-  return sum * 1.73205080757 - 3.46410161514;
-}
-
 // C fmodf function is not "arithmetic modulo"; it doesn't handle negative dividends as you might expect
 // if you expect 0 or a positive number when dealing with negatives, use
 // this function instead.

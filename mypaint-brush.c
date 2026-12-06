@@ -604,84 +604,61 @@ typedef struct {
   float y;
 } Offsets;
 
-Offsets
-directional_offsets(const MyPaintBrush* const self, const float base_radius, const int brush_flip)
+typedef struct {
+    Offsets offset;
+    Offsets direction;
+    float angle, angle_ascension, angle_view;
+    float mirror, mirror_ascension, mirror_view;
+    float angle_adjustment, log_multiplier, ascension, view_rotation;
+    int flip;
+} DirectionalOffsetSettings;
+
+typedef struct {
+    Offsets position;
+    float radius, opacity;
+} DabGeometry;
+
+typedef struct {
+    Offsets velocity;
+    float zoom, offset_by_speed, offset_by_random, radius_by_random, radius_log;
+} DabMotion;
+
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+Offsets mypaint_directional_offsets(const DirectionalOffsetSettings *settings, float base_radius);
+
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+void mypaint_prepare_dab_geometry(DabGeometry *dab, const DirectionalOffsetSettings *direction,
+                                  const DabMotion *motion, RngDouble *rng, float base_radius_log);
+
+static DirectionalOffsetSettings
+read_directional_offsets(const MyPaintBrush *self, int brush_flip)
 {
-    const float offset_mult = expf(SETTING(self, OFFSET_MULTIPLIER));
-    // Sanity check - it is easy to reach infinite multipliers w. logarithmic parameters
-    if (!isfinite(offset_mult)) {
-        Offsets offs = {0.0f, 0.0f};
-        return offs;
-    }
+    return (DirectionalOffsetSettings){
+        .offset = {SETTING(self, OFFSET_X), SETTING(self, OFFSET_Y)},
+        .direction = {STATE(self, DIRECTION_ANGLE_DX), STATE(self, DIRECTION_ANGLE_DY)},
+        .angle = SETTING(self, OFFSET_ANGLE),
+        .angle_ascension = SETTING(self, OFFSET_ANGLE_ASC),
+        .angle_view = SETTING(self, OFFSET_ANGLE_VIEW),
+        .mirror = SETTING(self, OFFSET_ANGLE_2),
+        .mirror_ascension = SETTING(self, OFFSET_ANGLE_2_ASC),
+        .mirror_view = SETTING(self, OFFSET_ANGLE_2_VIEW),
+        .angle_adjustment = SETTING(self, OFFSET_ANGLE_ADJ),
+        .log_multiplier = SETTING(self, OFFSET_MULTIPLIER),
+        .ascension = STATE(self, ASCENSION),
+        .view_rotation = STATE(self, VIEWROTATION),
+        .flip = brush_flip,
+    };
+}
 
-    float dx = SETTING(self, OFFSET_X);
-    float dy = SETTING(self, OFFSET_Y);
-
-    //Anti_Art offsets tweaked by BrienD.  Adjusted with ANGLE_ADJ and OFFSET_MULTIPLIER
-    const float offset_angle_adj = SETTING(self, OFFSET_ANGLE_ADJ);
-    const float dir_angle_dy = STATE(self, DIRECTION_ANGLE_DY);
-    const float dir_angle_dx = STATE(self, DIRECTION_ANGLE_DX);
-    const float angle_deg = fmodf(DEGREES(atan2f(dir_angle_dy, dir_angle_dx)) - 90, 360);
-
-    //offset to one side of direction
-    const float offset_angle = SETTING(self, OFFSET_ANGLE);
-    if (offset_angle) {
-        const float dir_angle = RADIANS(angle_deg + offset_angle_adj);
-        dx += cos(dir_angle) * offset_angle;
-        dy += sin(dir_angle) * offset_angle;
-    }
-
-    //offset to one side of ascension angle
-    const float view_rotation = STATE(self, VIEWROTATION);
-    const float offset_angle_asc = SETTING(self, OFFSET_ANGLE_ASC);
-    if (offset_angle_asc) {
-        const float ascension = STATE(self, ASCENSION);
-        const float asc_angle = RADIANS(ascension - view_rotation + offset_angle_adj);
-        dx += cos(asc_angle) * offset_angle_asc;
-        dy += sin(asc_angle) * offset_angle_asc;
-      }
-
-    //offset to one side of view orientation
-    const float view_offset = SETTING(self, OFFSET_ANGLE_VIEW);
-    if (view_offset) {
-        const float view_angle = RADIANS(view_rotation + offset_angle_adj);
-        dx += cos(-view_angle) * view_offset;
-        dy += sin(-view_angle) * view_offset;
-    }
-
-    //offset mirrored to sides of direction
-    const float offset_dir_mirror = MAX(0.0, SETTING(self, OFFSET_ANGLE_2));
-    if (offset_dir_mirror) {
-        const float dir_mirror_angle = RADIANS(angle_deg + offset_angle_adj * brush_flip);
-        const float offset_factor = offset_dir_mirror * brush_flip;
-        dx += cos(dir_mirror_angle) * offset_factor;
-        dy += sin(dir_mirror_angle) * offset_factor;
-    }
-
-    //offset mirrored to sides of ascension angle
-    const float offset_asc_mirror = MAX(0.0, SETTING(self, OFFSET_ANGLE_2_ASC));
-    if (offset_asc_mirror) {
-        const float ascension = STATE(self, ASCENSION);
-        const float asc_angle = RADIANS(ascension - view_rotation + offset_angle_adj * brush_flip);
-        const float offset_factor = brush_flip * offset_asc_mirror;
-        dx += cos(asc_angle) * offset_factor;
-        dy += sin(asc_angle) * offset_factor;
-    }
-
-    //offset mirrored to sides of view orientation
-    const float offset_view_mirror = MAX(0.0, SETTING(self, OFFSET_ANGLE_2_VIEW));
-    if (offset_view_mirror) {
-        const float offset_factor = brush_flip * offset_view_mirror;
-        const float offset_angle_rad = RADIANS(view_rotation + offset_angle_adj);
-        dx += cos(-offset_angle_rad) * offset_factor;
-        dy += sin(-offset_angle_rad) * offset_factor;
-    }
-    // Clamp the final offsets to avoid potential memory issues (extreme memory use from redraws)
-    // Allow offsets up to the 1080 * 3 pixels. Unlikely to hamper anyone artistically.
-    const float lim = 3240;
-    const float base_mul = base_radius * offset_mult;
-    Offsets offs = {CLAMP(dx * base_mul, -lim, lim),  CLAMP(dy * base_mul, -lim, lim)};
-    return offs;
+Offsets
+directional_offsets(const MyPaintBrush *self, float base_radius, int brush_flip)
+{
+    const DirectionalOffsetSettings direction = read_directional_offsets(self, brush_flip);
+    return mypaint_directional_offsets(&direction, base_radius);
 }
 
 // Debugging: print brush inputs/states (not all of them)
@@ -1007,41 +984,26 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
       opaque = alpha_dab;
     }
 
-    float x = STATE(self, ACTUAL_X);
-    float y = STATE(self, ACTUAL_Y);
-
-    float base_radius = expf(BASEVAL(self, RADIUS_LOGARITHMIC));
-
-    // Directional offsets
-    Offsets offs = directional_offsets(self, base_radius, (int)STATE(self, FLIP));
-    x += offs.x;
-    y += offs.y;
-
-    const float view_zoom = STATE(self, VIEWZOOM);
-    const float offset_by_speed = SETTING(self, OFFSET_BY_SPEED);
-    if (offset_by_speed) {
-        x += STATE(self, NORM_DX_SLOW) * offset_by_speed * 0.1 / view_zoom;
-        y += STATE(self, NORM_DY_SLOW) * offset_by_speed * 0.1 / view_zoom;
-    }
-
-    const float offset_by_random = SETTING(self, OFFSET_BY_RANDOM);
-    if (offset_by_random) {
-        float amp = MAX(0.0, offset_by_random);
-        x += rand_gauss (self->rng) * amp * base_radius;
-        y += rand_gauss (self->rng) * amp * base_radius;
-    }
-
-    float radius = STATE(self, ACTUAL_RADIUS);
-    const float radius_by_random = SETTING(self, RADIUS_BY_RANDOM);
-    if (radius_by_random) {
-        const float noise = rand_gauss(self->rng) * radius_by_random;
-        float radius_log = SETTING(self, RADIUS_LOGARITHMIC) + noise;
-        radius = CLAMP(expf(radius_log), ACTUAL_RADIUS_MIN, ACTUAL_RADIUS_MAX);
-        float alpha_correction = SQR(STATE(self, ACTUAL_RADIUS) / radius);
-        if (alpha_correction <= 1.0) {
-            opaque *= alpha_correction;
-        }
-    }
+    DabGeometry geometry = {
+        .position = {STATE(self, ACTUAL_X), STATE(self, ACTUAL_Y)},
+        .radius = STATE(self, ACTUAL_RADIUS),
+        .opacity = opaque,
+    };
+    const DirectionalOffsetSettings direction = read_directional_offsets(self, (int)STATE(self, FLIP));
+    const DabMotion motion = {
+        .velocity = {STATE(self, NORM_DX_SLOW), STATE(self, NORM_DY_SLOW)},
+        .zoom = STATE(self, VIEWZOOM),
+        .offset_by_speed = SETTING(self, OFFSET_BY_SPEED),
+        .offset_by_random = SETTING(self, OFFSET_BY_RANDOM),
+        .radius_by_random = SETTING(self, RADIUS_BY_RANDOM),
+        .radius_log = SETTING(self, RADIUS_LOGARITHMIC),
+    };
+    mypaint_prepare_dab_geometry(&geometry, &direction, &motion, self->rng,
+                                BASEVAL(self, RADIUS_LOGARITHMIC));
+    float x = geometry.position.x;
+    float y = geometry.position.y;
+    float radius = geometry.radius;
+    opaque = geometry.opacity;
 
     const float paint_factor = SETTING(self, PAINT_MODE);
     const gboolean paint_setting_constant = mypaint_mapping_is_constant(self->settings[MYPAINT_BRUSH_SETTING_PAINT_MODE]);

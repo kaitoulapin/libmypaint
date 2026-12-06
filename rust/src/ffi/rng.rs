@@ -6,7 +6,7 @@
 //! A handle must refer to a live generator allocated by rng_double_new.
 //! Calls that use the handle require exclusive access to that generator.
 
-use crate::rng::BrushRng;
+use crate::{brush::geometry::gaussian, rng::BrushRng};
 use core::ffi::{c_int, c_long, c_void};
 use core::{mem, ptr, slice};
 
@@ -49,6 +49,14 @@ pub unsafe extern "C" fn rng_double_set_seed(rng: *mut BrushRng, seed: c_long) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rng_double_next(rng: *mut BrushRng) -> f64 {
     unsafe { (*rng).next_f64() }
+}
+
+/// # Safety
+/// `rng` must be a live generator with exclusive access for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rand_gauss(rng: *mut BrushRng) -> f32 {
+    let rng = unsafe { &mut *rng };
+    gaussian(|| rng.next_f64())
 }
 
 #[unsafe(no_mangle)]
