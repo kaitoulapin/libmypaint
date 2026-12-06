@@ -11,9 +11,23 @@ pub(crate) trait Math: GeometryMath {
     fn sqrt(value: f64) -> f64;
 }
 
-#[inline]
-pub(crate) fn base_radius<M: GeometryMath>(radius_log: f32) -> f32 {
-    M::exp(radius_log).clamp(0.2, 1000.0)
+#[repr(C)]
+pub(crate) struct BaseRadius {
+    log: f32,
+    unclamped: f32,
+    for_spacing: f32,
+}
+
+impl BaseRadius {
+    #[inline]
+    pub(crate) fn new<M: GeometryMath>(log: f32) -> Self {
+        let unclamped = M::exp(log);
+        Self {
+            log,
+            unclamped,
+            for_spacing: unclamped.clamp(0.2, 1000.0),
+        }
+    }
 }
 
 #[repr(C)]
@@ -48,6 +62,10 @@ impl Spacing {
             let across = (dy * cos - dx * sin) * self.ellipse_ratio;
             let along = dy * sin + dx * cos;
             M::sqrt(f64::from(across * across + along * along)) as f32
+        } else if dx == 0.0 {
+            dy.abs()
+        } else if dy == 0.0 {
+            dx.abs()
         } else {
             M::hypot(dx, dy)
         };
@@ -62,34 +80,20 @@ impl Spacing {
 }
 
 #[cfg(test)]
+impl Math for super::geometry::TestMath {
+    fn hypot(x: f32, y: f32) -> f32 {
+        x.hypot(y)
+    }
+
+    fn sqrt(value: f64) -> f64 {
+        value.sqrt()
+    }
+}
+
+#[cfg(test)]
 mod tests {
+    use super::super::geometry::TestMath;
     use super::*;
-
-    struct TestMath;
-
-    impl GeometryMath for TestMath {
-        fn exp(value: f32) -> f32 {
-            value.exp()
-        }
-
-        fn atan2(y: f32, x: f32) -> f32 {
-            y.atan2(x)
-        }
-
-        fn sin_cos(angle: f64) -> (f64, f64) {
-            angle.sin_cos()
-        }
-    }
-
-    impl Math for TestMath {
-        fn hypot(x: f32, y: f32) -> f32 {
-            x.hypot(y)
-        }
-
-        fn sqrt(value: f64) -> f64 {
-            value.sqrt()
-        }
-    }
 
     fn spacing() -> Spacing {
         Spacing {
@@ -106,8 +110,8 @@ mod tests {
     fn initializes_only_an_unset_actual_radius() {
         let spacing = spacing();
         let mut radius = -0.0;
-        let min_radius = base_radius::<TestMath>(-100.0);
-        let max_radius = base_radius::<TestMath>(100.0);
+        let min_radius = BaseRadius::new::<TestMath>(-100.0).for_spacing;
+        let max_radius = BaseRadius::new::<TestMath>(100.0).for_spacing;
         let count = spacing.count_to::<TestMath>(spacing.origin, 0.0, min_radius, &mut radius);
         assert_eq!(count.to_bits(), 0);
         assert_eq!(radius, 0.2);

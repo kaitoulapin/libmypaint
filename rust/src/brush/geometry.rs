@@ -236,10 +236,10 @@ pub(crate) fn finalize(
 }
 
 // Finite binary32 values at or above this magnitude are already integral.
-const INTEGRAL_MAGNITUDE: f32 = 8_388_608.0;
+pub(super) const INTEGRAL_MAGNITUDE: f32 = 8_388_608.0;
 
 #[inline]
-fn nearest_integer(magnitude: f32) -> f32 {
+pub(super) fn nearest_integer(magnitude: f32) -> f32 {
     (magnitude + INTEGRAL_MAGNITUDE) - INTEGRAL_MAGNITUDE
 }
 
@@ -270,24 +270,26 @@ fn snapped_radius(radius: f32) -> f32 {
 }
 
 #[cfg(test)]
+pub(super) struct TestMath;
+
+#[cfg(test)]
+impl Math for TestMath {
+    fn exp(value: f32) -> f32 {
+        value.exp()
+    }
+
+    fn atan2(y: f32, x: f32) -> f32 {
+        y.atan2(x)
+    }
+
+    fn sin_cos(angle: f64) -> (f64, f64) {
+        angle.sin_cos()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    struct TestMath;
-
-    impl Math for TestMath {
-        fn exp(value: f32) -> f32 {
-            value.exp()
-        }
-
-        fn atan2(y: f32, x: f32) -> f32 {
-            y.atan2(x)
-        }
-
-        fn sin_cos(angle: f64) -> (f64, f64) {
-            angle.sin_cos()
-        }
-    }
 
     #[test]
     fn negative_position_jitter_consumes_samples_before_radius_jitter() {

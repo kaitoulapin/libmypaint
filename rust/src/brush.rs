@@ -8,3 +8,4 @@ pub(crate) mod geometry;
 pub(crate) mod mapping;
 pub(crate) mod smudge;
 pub(crate) mod spacing;
+pub(crate) mod stroke;

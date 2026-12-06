@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
 use crate::brush::geometry::{self, Dab, DirectionalOffsets, Math, Motion, Point};
-use crate::brush::spacing::{self, Spacing};
+use crate::brush::spacing::{self, BaseRadius, Spacing};
+use crate::brush::stroke::{StepOrigin, StrokeEvent, StrokeStep};
 use crate::rng::BrushRng;
 use core::ffi::{c_int, c_void};
 
@@ -47,8 +48,8 @@ impl spacing::Math for Libm {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mypaint_spacing_base_radius(radius_log: f32) -> f32 {
-    spacing::base_radius::<Libm>(radius_log)
+pub extern "C" fn mypaint_brush_base_radius(radius_log: f32) -> BaseRadius {
+    BaseRadius::new::<Libm>(radius_log)
 }
 
 /// # Safety
@@ -66,6 +67,31 @@ pub unsafe extern "C" fn mypaint_count_dabs(
     let spacing = unsafe { &*spacing };
     let actual_radius = unsafe { &mut *actual_radius };
     spacing.count_to::<Libm>(Point { x, y }, seconds, base_radius, actual_radius)
+}
+
+/// # Safety
+/// The origin and event must be initialized. All pointers must be valid for
+/// the call, with exclusive access to the initialized radius and partial dab
+/// count and to the output storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_next_stroke_step(
+    origin: *const StepOrigin,
+    target: *const StrokeEvent,
+    seconds_left: f64,
+    base_radius: f32,
+    actual_radius: *mut f32,
+    partial_dabs: *mut f32,
+    step: *mut StrokeStep,
+) -> c_int {
+    let (draw, next) = unsafe { &*origin }.next_step::<Libm>(
+        unsafe { &*target },
+        seconds_left,
+        base_radius,
+        unsafe { &mut *actual_radius },
+        unsafe { &mut *partial_dabs },
+    );
+    unsafe { step.write(next) };
+    c_int::from(draw)
 }
 
 /// # Safety

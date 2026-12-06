@@ -73,10 +73,14 @@ __attribute__((visibility("hidden")))
 #endif
 DabColor mypaint_brush_base_color(float hue, float saturation, float value);
 
+typedef struct {
+    float log, unclamped, for_spacing;
+} BrushBaseRadius;
+
 #if defined(__GNUC__) && !defined(_WIN32)
 __attribute__((visibility("hidden")))
 #endif
-float mypaint_spacing_base_radius(float radius_log);
+BrushBaseRadius mypaint_brush_base_radius(float radius_log);
 
 /* The Brush class stores two things:
    b) settings: constant during a stroke (eg. size, spacing, dynamics, color selected by the user)
@@ -137,7 +141,11 @@ struct MyPaintBrush {
     float speed_mapping_q[2];
     DabColor base_color;
     gboolean base_color_dirty;
-    float spacing_base_radius;
+    BrushBaseRadius base_radius;
+    float pressure_gain;
+    float viewzoom_input_zoom;
+    float viewzoom_input;
+    gboolean viewzoom_input_valid;
 
     gboolean reset_requested;
     json_object *brush_json;
@@ -234,7 +242,9 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
       self->settings[i] = mypaint_mapping_new(MYPAINT_BRUSH_INPUTS_COUNT);
     }
     self->base_color_dirty = TRUE;
-    self->spacing_base_radius = mypaint_spacing_base_radius(BASEVAL(self, RADIUS_LOGARITHMIC));
+    self->base_radius = mypaint_brush_base_radius(BASEVAL(self, RADIUS_LOGARITHMIC));
+    self->pressure_gain = expf(BASEVAL(self, PRESSURE_GAIN_LOG));
+    self->viewzoom_input_valid = FALSE;
     self->rng = rng_double_new(1000);
     self->random_input = 0;
     self->print_inputs = FALSE;
@@ -350,7 +360,10 @@ mypaint_brush_set_base_value(MyPaintBrush *self, MyPaintBrushSetting id, float v
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
     mypaint_mapping_set_base_value(self->settings[id], value);
     if (id == MYPAINT_BRUSH_SETTING_RADIUS_LOGARITHMIC) {
-        self->spacing_base_radius = mypaint_spacing_base_radius(value);
+        self->base_radius = mypaint_brush_base_radius(value);
+        self->viewzoom_input_valid = FALSE;
+    } else if (id == MYPAINT_BRUSH_SETTING_PRESSURE_GAIN_LOG) {
+        self->pressure_gain = expf(value);
     }
     if (id == MYPAINT_BRUSH_SETTING_COLOR_H ||
         id == MYPAINT_BRUSH_SETTING_COLOR_S ||
@@ -767,7 +780,8 @@ void print_inputs(MyPaintBrush *self, float* inputs)
         }
     }
 
-    float base_radius = expf(BASEVAL(self, RADIUS_LOGARITHMIC));
+    const float base_radius = self->base_radius.unclamped;
+    const float base_radius_log = self->base_radius.log;
     STATE(self, BARREL_ROTATION) += step_barrel_rotation;
 
     // FIXME: does happen (interpolation problem?)
@@ -800,7 +814,7 @@ void print_inputs(MyPaintBrush *self, float* inputs)
 
     float inputs[MYPAINT_BRUSH_INPUTS_COUNT];
 
-    INPUT(PRESSURE) = pressure * expf(BASEVAL(self, PRESSURE_GAIN_LOG));
+    INPUT(PRESSURE) = pressure * self->pressure_gain;
 
     const float m0 = self->speed_mapping_m[0];
     const float q0 = self->speed_mapping_q[0];
@@ -820,9 +834,15 @@ void print_inputs(MyPaintBrush *self, float* inputs)
     INPUT(TILT_DECLINATION) = STATE(self, DECLINATION);
     //correct ascension for varying view rotation, use custom mod
     INPUT(TILT_ASCENSION) = mod_arith(STATE(self, ASCENSION) + viewrotation + 180.0, 360.0) - 180.0;
-    INPUT(VIEWZOOM) = BASEVAL(self, RADIUS_LOGARITHMIC) - logf(base_radius / STATE(self, VIEWZOOM));
+    if (!self->viewzoom_input_valid ||
+        memcmp(&self->viewzoom_input_zoom, &step_viewzoom, sizeof(step_viewzoom)) != 0) {
+        self->viewzoom_input = base_radius_log - logf(base_radius / step_viewzoom);
+        self->viewzoom_input_zoom = step_viewzoom;
+        self->viewzoom_input_valid = TRUE;
+    }
+    INPUT(VIEWZOOM) = self->viewzoom_input;
     INPUT(ATTACK_ANGLE) = smallest_angular_difference(STATE(self, ASCENSION), mod_arith(DEGREES(dir_angle_360) + 90, 360));
-    INPUT(BRUSH_RADIUS) = BASEVAL(self, RADIUS_LOGARITHMIC);
+    INPUT(BRUSH_RADIUS) = base_radius_log;
 
     INPUT(GRIDMAP_X) = CLAMP(STATE(self, GRIDMAP_X), 0.0, GRID_SIZE);
     INPUT(GRIDMAP_Y) = CLAMP(STATE(self, GRIDMAP_Y), 0.0, GRID_SIZE);
@@ -1099,23 +1119,57 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
     float dabs_per_actual_radius, dabs_per_base_radius, dabs_per_second;
   } DabSpacing;
 
+  typedef struct {
+    float pressure;
+    float declination, declination_x, declination_y, ascension;
+    float barrel_rotation;
+  } TabletInput;
+
+  typedef struct {
+    DabSpacing spacing;
+    TabletInput input;
+  } StepOrigin;
+
+  typedef struct {
+    float x, y;
+    TabletInput input;
+  } StrokeEvent;
+
+  typedef struct {
+    float dx, dy;
+    TabletInput input_delta;
+    float seconds, dabs;
+  } StrokeStep;
+
 #if defined(__GNUC__) && !defined(_WIN32)
   __attribute__((visibility("hidden")))
 #endif
   float mypaint_count_dabs(const DabSpacing *spacing, float *actual_radius,
                            float x, float y, float seconds, float base_radius);
 
-  // How many dabs will be drawn between the current and the next (x, y, +dt) position?
-  float count_dabs_to (MyPaintBrush *self, float x, float y, float dt)
+#if defined(__GNUC__) && !defined(_WIN32)
+  __attribute__((visibility("hidden")))
+#endif
+  int mypaint_next_stroke_step(const StepOrigin *origin, const StrokeEvent *event,
+                              double seconds_left, float base_radius, float *actual_radius,
+                              float *partial_dabs, StrokeStep *step);
+
+  static inline DabSpacing brush_dab_spacing(const MyPaintBrush *self)
   {
     const DabSpacing spacing = {
       STATE(self, X), STATE(self, Y),
       STATE(self, ACTUAL_ELLIPTICAL_DAB_RATIO), STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE),
       STATE(self, DABS_PER_ACTUAL_RADIUS), STATE(self, DABS_PER_BASIC_RADIUS), STATE(self, DABS_PER_SECOND),
     };
+    return spacing;
+  }
 
+  // How many dabs will be drawn between the current and the next (x, y, +dt) position?
+  float count_dabs_to (MyPaintBrush *self, float x, float y, float dt)
+  {
+    const DabSpacing spacing = brush_dab_spacing(self);
     return mypaint_count_dabs(&spacing, &STATE(self, ACTUAL_RADIUS), x, y, dt,
-                             self->spacing_base_radius);
+                             self->base_radius.for_spacing);
   }
 
   /**
@@ -1252,42 +1306,30 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
     enum { UNKNOWN, YES, NO } painted = UNKNOWN;
     double dtime_left = dtime;
 
-    float step_ddab, step_dx, step_dy, step_dpressure, step_dtime;
-    float step_declination, step_ascension, step_declinationx, step_declinationy, step_barrel_rotation;
-
-    // draw many (or zero) dabs to the next position
+    // Draw many (or zero) dabs to the next position.
     // see doc/images/stroke2dabs.png
-    float dabs_moved = STATE(self, PARTIAL_DABS);
-    float dabs_todo = count_dabs_to (self, x, y, dtime);
-    while (dabs_moved + dabs_todo >= 1.0) { // there are dabs pending
-      { // linear interpolation (nonlinear variant was too slow, see SVN log)
-        float frac; // fraction of the remaining distance to move
-        if (dabs_moved > 0) {
-          // "move" the brush exactly to the first dab
-          step_ddab = 1.0 - dabs_moved; // the step "moves" the brush by a fraction of one dab
-          dabs_moved = 0;
-        } else {
-          step_ddab = 1.0; // the step "moves" the brush by exactly one dab
-        }
-        frac = step_ddab / dabs_todo;
-        step_dx        = frac * (x - STATE(self, X));
-        step_dy        = frac * (y - STATE(self, Y));
-        step_dpressure = frac * (pressure - STATE(self, PRESSURE));
-        step_dtime     = frac * (dtime_left - 0.0);
-        // Though it looks different, time is interpolated exactly like x/y/pressure.
-        step_declination = frac * (tilt_declination - STATE(self, DECLINATION));
-        step_declinationx = frac * (tilt_declinationx - STATE(self, DECLINATIONX));
-        step_declinationy = frac * (tilt_declinationy - STATE(self, DECLINATIONY));
-        step_ascension   = frac * smallest_angular_difference(STATE(self, ASCENSION), tilt_ascension);
-        //converts barrel_ration to degrees,
-        step_barrel_rotation = frac * smallest_angular_difference(STATE(self, BARREL_ROTATION),barrel_rotation * 360);
+    const StrokeEvent event = {
+      x, y,
+      {pressure, tilt_declination, tilt_declinationx, tilt_declinationy, tilt_ascension, barrel_rotation * 360},
+    };
+    float partial_dabs = STATE(self, PARTIAL_DABS);
+    StrokeStep step;
+    for (;;) {
+      const StepOrigin origin = {
+        brush_dab_spacing(self),
+        {STATE(self, PRESSURE), STATE(self, DECLINATION), STATE(self, DECLINATIONX),
+         STATE(self, DECLINATIONY), STATE(self, ASCENSION), STATE(self, BARREL_ROTATION)},
+      };
+      const int draw = mypaint_next_stroke_step(&origin, &event, dtime_left,
+          self->base_radius.for_spacing, &STATE(self, ACTUAL_RADIUS), &partial_dabs, &step);
 
-        update_states_and_setting_values (self, step_ddab, step_dx, step_dy,
-                                          step_dpressure, step_declination,
-                                          step_ascension, step_dtime, viewzoom,
-                                          viewrotation, step_declinationx,
-                                          step_declinationy, step_barrel_rotation);
-      }
+      // Advance even for the final step without a dab. Rapid dynamics can change
+      // the radius and hence the spacing before the next dab.
+      update_states_and_setting_values(self, step.dabs, step.dx, step.dy,
+          step.input_delta.pressure, step.input_delta.declination, step.input_delta.ascension,
+          step.seconds, viewzoom, viewrotation, step.input_delta.declination_x,
+          step.input_delta.declination_y, step.input_delta.barrel_rotation);
+      if (!draw) break;
 
       // Flips between 1 and -1, used for "mirrored" offsets.
       STATE(self, FLIP) *= -1;
@@ -1301,32 +1343,11 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
       // update value of random input only when drawing the dab
       self->random_input = rng_double_next(self->rng);
 
-      dtime_left -= step_dtime;
-      dabs_todo = count_dabs_to(self, x, y, dtime_left);
-    }
-
-    {
-      // "move" the brush to the current time (no more dab will happen)
-      // Important to do this at least once every event, because
-      // count_dabs_to depends on the radius and the radius can
-      // depend on something that changes much faster than just every
-      // dab.
-      step_ddab = dabs_todo; // the step "moves" the brush by a fraction of one dab
-      step_dx        = x - STATE(self, X);
-      step_dy        = y - STATE(self, Y);
-      step_dpressure = pressure - STATE(self, PRESSURE);
-      step_declination = tilt_declination - STATE(self, DECLINATION);
-      step_declinationx = tilt_declinationx - STATE(self, DECLINATIONX);
-      step_declinationy = tilt_declinationy - STATE(self, DECLINATIONY);
-      step_ascension = smallest_angular_difference(STATE(self, ASCENSION), tilt_ascension);
-      step_dtime     = dtime_left;
-      step_barrel_rotation = smallest_angular_difference(STATE(self, BARREL_ROTATION), barrel_rotation * 360);
-
-      update_states_and_setting_values (self, step_ddab, step_dx, step_dy, step_dpressure, step_declination, step_ascension, step_dtime, viewzoom, viewrotation, step_declinationx, step_declinationy, step_barrel_rotation);
+      dtime_left -= step.seconds;
     }
 
     // save the fraction of a dab that is already done now
-    STATE(self, PARTIAL_DABS) = dabs_moved + dabs_todo;
+    STATE(self, PARTIAL_DABS) = partial_dabs;
 
     /* not working any more with the new rng...
     // next seed for the RNG (GRand has no get_state() and states[] must always contain our full state)
@@ -1354,7 +1375,7 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
         // but only if pressure is not being released
         // FIXME: use some smoothed state for dpressure, not the output of the interpolation code
         //        (which might easily wrongly give dpressure == 0)
-        if (step_dpressure >= 0) {
+        if (step.input_delta.pressure >= 0) {
           return TRUE;
         }
       }
