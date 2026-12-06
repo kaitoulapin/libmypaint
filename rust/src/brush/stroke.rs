@@ -17,7 +17,6 @@ pub(crate) struct TabletInput {
     pub barrel_rotation: f32,
 }
 
-#[repr(C)]
 pub(crate) struct StepOrigin {
     pub spacing: Spacing,
     pub input: TabletInput,
@@ -38,7 +37,7 @@ pub(crate) struct StrokeStep {
 }
 
 #[inline]
-fn angular_delta(from: f32, to: f32) -> f32 {
+pub(super) fn angular_delta(from: f32, to: f32) -> f32 {
     let offset = (to - from) + 180.0;
     // In this range the original quotient rounds below one, so floor is zero.
     if (0.0..360.0).contains(&offset) {

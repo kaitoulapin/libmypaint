@@ -5,18 +5,10 @@
 //! Position, speed and orientation filters for an interpolated brush step.
 
 use super::geometry::Point;
+use super::indices::state;
 use super::spacing::Math;
 
-pub(crate) struct FilterState<'a> {
-    pub position: &'a mut Point,
-    pub velocity: &'a mut Point,
-    pub slow_speed: &'a mut [f32; 2],
-    pub direction: &'a mut Point,
-    pub direction_angle: &'a mut Point,
-}
-
-#[repr(C)]
-pub(crate) struct FilterStep {
+pub(super) struct FilterStep {
     pub position: Point,
     pub displacement: Point,
     pub velocity: Point,
@@ -26,7 +18,7 @@ pub(crate) struct FilterStep {
     pub base_radius: f32,
 }
 
-pub(crate) struct FilterSettings {
+pub(super) struct FilterSettings {
     pub tracking: f32,
     pub speed: [f32; 2],
     pub offset: f32,
@@ -35,15 +27,23 @@ pub(crate) struct FilterSettings {
     pub constant_direction: bool,
 }
 
-#[repr(C)]
-pub(crate) struct FilterTimes {
-    pub offset_setting: f32,
-    pub direction_setting: f32,
-    pub offset_time: f32,
-    pub direction_time: f32,
+pub(super) struct FilterTimes {
+    offset_setting: f32,
+    direction_setting: f32,
+    offset_time: f32,
+    direction_time: f32,
 }
 
 impl FilterTimes {
+    pub(super) const fn new() -> Self {
+        Self {
+            offset_setting: f32::NAN,
+            direction_setting: f32::NAN,
+            offset_time: 0.0,
+            direction_time: 0.0,
+        }
+    }
+
     #[inline]
     fn offset<M: Math>(&mut self, settings: &FilterSettings) -> f32 {
         if settings.constant_offset && self.offset_setting == settings.offset {
@@ -74,7 +74,7 @@ impl FilterTimes {
 }
 
 #[inline]
-fn weight<M: Math>(time: f32, elapsed: f32) -> f32 {
+pub(super) fn weight<M: Math>(time: f32, elapsed: f32) -> f32 {
     if f64::from(time) <= 0.001 {
         1.0
     } else {
@@ -94,9 +94,9 @@ fn length<M: Math>(x: f32, y: f32) -> f32 {
 }
 
 #[inline]
-fn follow(position: &mut Point, target: Point, weight: f32) {
-    position.x += (target.x - position.x) * weight;
-    position.y += (target.y - position.y) * weight;
+fn follow(states: &mut [f32; state::COUNT], [x, y]: [usize; 2], target: Point, weight: f32) {
+    states[x] += (target.x - states[x]) * weight;
+    states[y] += (target.y - states[y]) * weight;
 }
 
 #[inline]
@@ -106,68 +106,85 @@ fn squared_distance(from: Point, to: Point) -> f32 {
     dx * dx + dy * dy
 }
 
-impl FilterState<'_> {
-    #[inline]
-    pub(crate) fn update<M: Math>(
-        &mut self,
-        step: &FilterStep,
-        settings: &FilterSettings,
-        times: &mut FilterTimes,
-    ) -> f32 {
-        follow(
-            self.position,
-            step.position,
-            weight::<M>(settings.tracking, step.dabs),
-        );
+#[inline]
+pub(super) fn update<M: Math>(
+    states: &mut [f32; state::COUNT],
+    step: &FilterStep,
+    settings: &FilterSettings,
+    times: &mut FilterTimes,
+) -> f32 {
+    follow(
+        states,
+        [state::ACTUAL_X, state::ACTUAL_Y],
+        step.position,
+        weight::<M>(settings.tracking, step.dabs),
+    );
 
-        let velocity = Point {
-            x: step.velocity.x * step.zoom,
-            y: step.velocity.y * step.zoom,
-        };
-        let speed = length::<M>(velocity.x, velocity.y);
-        for (slow_speed, time) in self.slow_speed.iter_mut().zip(settings.speed) {
-            *slow_speed += (speed - *slow_speed) * weight::<M>(time, step.seconds);
-        }
-        follow(
-            self.velocity,
-            velocity,
-            weight::<M>(times.offset::<M>(settings), step.seconds),
-        );
+    let velocity = Point {
+        x: step.velocity.x * step.zoom,
+        y: step.velocity.y * step.zoom,
+    };
+    let speed = length::<M>(velocity.x, velocity.y);
+    for (index, time) in [state::NORM_SPEED1_SLOW, state::NORM_SPEED2_SLOW]
+        .into_iter()
+        .zip(settings.speed)
+    {
+        let slow_speed = &mut states[index];
+        *slow_speed += (speed - *slow_speed) * weight::<M>(time, step.seconds);
+    }
+    follow(
+        states,
+        [state::NORM_DX_SLOW, state::NORM_DY_SLOW],
+        velocity,
+        weight::<M>(times.offset::<M>(settings), step.seconds),
+    );
 
-        // Orientation follows distance in screen space. The folded direction
-        // treats a reversal as the same orientation, unlike the full angle.
-        let displacement = Point {
-            x: step.displacement.x * step.zoom,
-            y: step.displacement.y * step.zoom,
-        };
-        let distance = length::<M>(displacement.x, displacement.y);
-        // Settings of at least 0.01 yield an enabled filter, whose weight at
-        // zero distance is zero regardless of the exact time constant.
-        let direction_weight = if distance == 0.0 && settings.direction >= 0.01 {
-            0.0
-        } else {
-            weight::<M>(times.direction::<M>(settings), distance)
-        };
-        follow(self.direction_angle, displacement, direction_weight);
-        let opposite = Point {
-            x: -displacement.x,
-            y: -displacement.y,
-        };
-        let folded = if squared_distance(*self.direction, displacement)
-            > squared_distance(*self.direction, opposite)
-        {
+    // Orientation follows distance in screen space. The folded direction
+    // treats a reversal as the same orientation, unlike the full angle.
+    let displacement = Point {
+        x: step.displacement.x * step.zoom,
+        y: step.displacement.y * step.zoom,
+    };
+    let distance = length::<M>(displacement.x, displacement.y);
+    // Settings of at least 0.01 yield an enabled filter, whose weight at
+    // zero distance is zero regardless of the exact time constant.
+    let direction_weight = if distance == 0.0 && settings.direction >= 0.01 {
+        0.0
+    } else {
+        weight::<M>(times.direction::<M>(settings), distance)
+    };
+    follow(
+        states,
+        [state::DIRECTION_ANGLE_DX, state::DIRECTION_ANGLE_DY],
+        displacement,
+        direction_weight,
+    );
+    let opposite = Point {
+        x: -displacement.x,
+        y: -displacement.y,
+    };
+    let direction = Point {
+        x: states[state::DIRECTION_DX],
+        y: states[state::DIRECTION_DY],
+    };
+    let folded =
+        if squared_distance(direction, displacement) > squared_distance(direction, opposite) {
             opposite
         } else {
             displacement
         };
-        follow(self.direction, folded, direction_weight);
+    follow(
+        states,
+        [state::DIRECTION_DX, state::DIRECTION_DY],
+        folded,
+        direction_weight,
+    );
 
-        // Stroke length is relative to the base radius.
-        length::<M>(
-            step.velocity.x / step.base_radius,
-            step.velocity.y / step.base_radius,
-        ) * step.seconds
-    }
+    // Stroke length is relative to the base radius.
+    length::<M>(
+        step.velocity.x / step.base_radius,
+        step.velocity.y / step.base_radius,
+    ) * step.seconds
 }
 
 #[cfg(test)]
@@ -184,24 +201,11 @@ mod tests {
 
     #[test]
     fn reversal_changes_the_full_angle_but_not_the_folded_direction() {
-        let origin = Point { x: 0.0, y: 0.0 };
-        let forward = Point { x: 1.0, y: 0.0 };
         let backward = Point { x: -1.0, y: 0.0 };
-        let (mut position, mut velocity) = (origin, origin);
-        let (mut direction, mut direction_angle) = (forward, forward);
-        let mut state = FilterState {
-            position: &mut position,
-            velocity: &mut velocity,
-            slow_speed: &mut [0.0; 2],
-            direction: &mut direction,
-            direction_angle: &mut direction_angle,
-        };
-        let mut times = FilterTimes {
-            offset_setting: f32::NAN,
-            direction_setting: f32::NAN,
-            offset_time: 0.0,
-            direction_time: 0.0,
-        };
+        let mut states = [0.0; state::COUNT];
+        states[state::DIRECTION_DX] = 1.0;
+        states[state::DIRECTION_ANGLE_DX] = 1.0;
+        let mut times = FilterTimes::new();
         let step = FilterStep {
             position: backward,
             displacement: backward,
@@ -219,9 +223,9 @@ mod tests {
             constant_offset: true,
             constant_direction: true,
         };
-        state.update::<TestMath>(&step, &settings, &mut times);
-        assert_eq!(state.direction.x, 1.0);
-        assert_eq!(state.direction_angle.x, -1.0);
-        assert_eq!(state.position.x, -1.0);
+        update::<TestMath>(&mut states, &step, &settings, &mut times);
+        assert_eq!(states[state::DIRECTION_DX], 1.0);
+        assert_eq!(states[state::DIRECTION_ANGLE_DX], -1.0);
+        assert_eq!(states[state::ACTUAL_X], -1.0);
     }
 }

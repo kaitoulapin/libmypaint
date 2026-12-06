@@ -22,6 +22,11 @@ def tokens(path):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("usage: check-brushsettings.py XMAKE_GENERATED_INCLUDE_DIR")
+    indices = subprocess.check_output(
+        [sys.executable, ROOT / "generate.py", "--rust-indices"], text=True
+    )
+    if indices != (ROOT / "rust/src/brush/indices.rs").read_text(encoding="utf-8"):
+        sys.exit("regenerate rust/src/brush/indices.rs with generate.py --rust-indices")
     with tempfile.TemporaryDirectory() as baseline:
         subprocess.run([sys.executable, ROOT / "generate.py", *HEADERS], cwd=baseline, check=True)
         for name in HEADERS:

@@ -47,10 +47,6 @@
 // Conversion from radians to degrees
 #define DEGREES(x) (((x) / (2 * M_PI)) * 360.0)
 
-#define ACTUAL_RADIUS_MIN 0.2
-#define ACTUAL_RADIUS_MAX 1000 // safety guard against radius like 1e20 and against rendering overload with unexpected brush dynamics
-
-#define GRID_SIZE 256.0
 
 /* Named indices for the smudge bucket arrays */
 enum {
@@ -69,19 +65,68 @@ __attribute__((visibility("hidden")))
 #endif
 DabColor mypaint_brush_base_color(float hue, float saturation, float value);
 
+typedef struct BrushDynamics BrushDynamics;
+
 typedef struct {
-    float log, unclamped, for_spacing;
-} BrushBaseRadius;
+    BrushDynamics *owner;
+    float *states;
+    const float *settings;
+} BrushDynamicsView;
+
+typedef struct {
+    double seconds;
+    float x, y;
+} CursorEvent;
+
+typedef struct {
+    float pressure, declination, declination_x, declination_y, ascension, barrel_rotation;
+} TabletInput;
+
+typedef struct {
+    float x, y;
+    TabletInput input;
+} StrokeEvent;
+
+typedef struct {
+    float dx, dy;
+    TabletInput input_delta;
+    float seconds, dabs;
+} StrokeStep;
+
+typedef struct {
+    MyPaintMapping *const *mappings;
+    double random;
+    float zoom, rotation;
+    int print_inputs;
+} StepContext;
+
+typedef struct {
+    float seconds, pressure_delta;
+    int draw;
+} AdvanceResult;
 
 #if defined(__GNUC__) && !defined(_WIN32)
-__attribute__((visibility("hidden")))
+#define BRUSH_INTERNAL __attribute__((visibility("hidden")))
+#else
+#define BRUSH_INTERNAL
 #endif
-BrushBaseRadius mypaint_brush_base_radius(float radius_log);
 
-typedef struct {
-    float offset_setting, direction_setting;
-    float offset_time, direction_time;
-} MotionFilterTimes;
+BRUSH_INTERNAL BrushDynamicsView mypaint_dynamics_new(size_t state_count, size_t setting_count,
+                                                     size_t input_count);
+BRUSH_INTERNAL void mypaint_dynamics_free(BrushDynamics *dynamics);
+BRUSH_INTERNAL void mypaint_dynamics_reset(BrushDynamics *dynamics);
+BRUSH_INTERNAL void mypaint_dynamics_base_changed(BrushDynamics *dynamics, size_t setting, float value);
+BRUSH_INTERNAL int mypaint_dynamics_move_cursor(BrushDynamics *dynamics, CursorEvent *event,
+                                               int reset, RngDouble *rng);
+BRUSH_INTERNAL AdvanceResult mypaint_dynamics_advance(BrushDynamics *dynamics,
+                                                     const StrokeEvent *event, double seconds_left,
+                                                     float *partial_dabs, const StepContext *context);
+BRUSH_INTERNAL void mypaint_dynamics_update(BrushDynamics *dynamics, const StrokeStep *step,
+                                            const StepContext *context);
+BRUSH_INTERNAL float mypaint_dynamics_count(BrushDynamics *dynamics, float x, float y, float seconds);
+BRUSH_INTERNAL void mypaint_dynamics_print_inputs(const float *inputs, float rotation, float dab_angle);
+
+#undef BRUSH_INTERNAL
 
 /* The Brush class stores two things:
    b) settings: constant during a stroke (eg. size, spacing, dynamics, color selected by the user)
@@ -110,8 +155,8 @@ struct MyPaintBrush {
     double stroke_total_painting_time;
     double stroke_current_idling_time;
 
-    // the states (get_state, set_state, reset) that change during a stroke
-    float states[MYPAINT_BRUSH_STATES_COUNT];
+    // Rust owns the state and the live setting values read by the C renderer.
+    BrushDynamicsView dynamics;
     // smudge bucket array: part of the state, but stored separately.
     // Usually used for brushes with multiple offset dabs, where each
     // dab is assigned its own bucket containing a smudge state.
@@ -121,34 +166,14 @@ struct MyPaintBrush {
     int max_bucket_used;
 
     double random_input;
-    float skip;
-    float skip_last_x;
-    float skip_last_y;
-    float skipped_dtime;
     RngDouble * rng;
 
     // Those mappings describe how to calculate the current value for each setting.
     // Most of settings will be constant (eg. only their base_value is used).
     MyPaintMapping * settings[MYPAINT_BRUSH_SETTINGS_COUNT];
 
-    // the current value of all settings (calculated using the current state)
-    float settings_value[MYPAINT_BRUSH_SETTINGS_COUNT];
-
-    // see also brushsettings.py
-
-    // cached calculation results
-    float speed_mapping_gamma[2];
-    float speed_mapping_m[2];
-    float speed_mapping_q[2];
     DabColor base_color;
     gboolean base_color_dirty;
-    BrushBaseRadius base_radius;
-    float pressure_gain;
-    float viewzoom_input_zoom;
-    float viewzoom_input;
-    gboolean viewzoom_input_valid;
-    float tracking_noise, slow_tracking;
-    MotionFilterTimes motion_filter_times;
 
     gboolean reset_requested;
     json_object *brush_json;
@@ -158,31 +183,17 @@ struct MyPaintBrush {
 /* Macros for accessing states and setting values
    Although macros are never nice, simple file-local macros are warranted
    here since it massively improves code readability.
-   The INPUT macro relies on 'inputs' being a float array of size MYPAINT_BRUSH_INPUTS_COUNT,
-   accessible in the scope where the macro is used.
 */
-#define STATE(self, state_name) ((self)->states[MYPAINT_BRUSH_STATE_##state_name])
-#define SETTING(self, setting_name) ((self)->settings_value[MYPAINT_BRUSH_SETTING_##setting_name])
+#define STATE(self, state_name) ((self)->dynamics.states[MYPAINT_BRUSH_STATE_##state_name])
+#define SETTING(self, setting_name) ((self)->dynamics.settings[MYPAINT_BRUSH_SETTING_##setting_name])
 #define BASEVAL(self, setting_name) (mypaint_mapping_get_base_value((self)->settings[MYPAINT_BRUSH_SETTING_##setting_name]))
-#define INPUT(input_name) (inputs[MYPAINT_BRUSH_INPUT_##input_name])
-
-void settings_base_values_have_changed (MyPaintBrush *self);
-
 
 #include "glib/mypaint-brush.c"
 
 void
 brush_reset(MyPaintBrush *self)
 {
-    self->skip = 0;
-    self->skip_last_x = 0;
-    self->skip_last_y = 0;
-    self->skipped_dtime = 0;
-    // Clear states
-    memset(self->states, 0, sizeof(self->states));
-    // Set the flip state such that it will be at "1" for the first
-    // dab, and then switch between -1 and 1 for the subsequent dabs.
-    STATE(self, FLIP) = -1;
+    mypaint_dynamics_reset(self->dynamics.owner);
     // Clear smudge buckets
     if (self->smudge_buckets) {
       int min_index = self->min_bucket_used;
@@ -224,9 +235,17 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
       return NULL;
     }
 
+    self->dynamics = mypaint_dynamics_new(MYPAINT_BRUSH_STATES_COUNT, MYPAINT_BRUSH_SETTINGS_COUNT,
+                                         MYPAINT_BRUSH_INPUTS_COUNT);
+    if (!self->dynamics.owner) {
+      free(self);
+      return NULL;
+    }
+
     if (num_smudge_buckets > 0) {
       float *bucket_array = malloc(num_smudge_buckets * SMUDGE_BUCKET_SIZE * sizeof(float));
       if (!bucket_array) {
+        mypaint_dynamics_free(self->dynamics.owner);
         free(self);
         return NULL;
       }
@@ -245,12 +264,6 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
       self->settings[i] = mypaint_mapping_new(MYPAINT_BRUSH_INPUTS_COUNT);
     }
     self->base_color_dirty = TRUE;
-    self->base_radius = mypaint_brush_base_radius(BASEVAL(self, RADIUS_LOGARITHMIC));
-    self->pressure_gain = expf(BASEVAL(self, PRESSURE_GAIN_LOG));
-    self->viewzoom_input_valid = FALSE;
-    self->tracking_noise = BASEVAL(self, TRACKING_NOISE);
-    self->slow_tracking = BASEVAL(self, SLOW_TRACKING);
-    self->motion_filter_times = (MotionFilterTimes){NAN, NAN, 0.0f, 0.0f};
     self->rng = rng_double_new(1000);
     self->random_input = 0;
     self->print_inputs = FALSE;
@@ -258,7 +271,6 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
     brush_reset(self);
 
     mypaint_brush_new_stroke(self);
-    settings_base_values_have_changed(self);
 
     self->reset_requested = TRUE;
 
@@ -280,6 +292,7 @@ brush_free(MyPaintBrush *self)
         json_object_put(self->brush_json);
     }
 
+    mypaint_dynamics_free(self->dynamics.owner);
     free(self->smudge_buckets);
     free(self);
 }
@@ -365,23 +378,12 @@ mypaint_brush_set_base_value(MyPaintBrush *self, MyPaintBrushSetting id, float v
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
     mypaint_mapping_set_base_value(self->settings[id], value);
-    if (id == MYPAINT_BRUSH_SETTING_RADIUS_LOGARITHMIC) {
-        self->base_radius = mypaint_brush_base_radius(value);
-        self->viewzoom_input_valid = FALSE;
-    } else if (id == MYPAINT_BRUSH_SETTING_PRESSURE_GAIN_LOG) {
-        self->pressure_gain = expf(value);
-    } else if (id == MYPAINT_BRUSH_SETTING_TRACKING_NOISE) {
-        self->tracking_noise = value;
-    } else if (id == MYPAINT_BRUSH_SETTING_SLOW_TRACKING) {
-        self->slow_tracking = value;
-    }
+    mypaint_dynamics_base_changed(self->dynamics.owner, id, value);
     if (id == MYPAINT_BRUSH_SETTING_COLOR_H ||
         id == MYPAINT_BRUSH_SETTING_COLOR_S ||
         id == MYPAINT_BRUSH_SETTING_COLOR_V) {
         self->base_color_dirty = TRUE;
     }
-
-    settings_base_values_have_changed (self);
 }
 
 /**
@@ -480,7 +482,7 @@ float
 mypaint_brush_get_state(MyPaintBrush *self, MyPaintBrushState i)
 {
     assert (i < MYPAINT_BRUSH_STATES_COUNT);
-    return self->states[i];
+    return self->dynamics.states[i];
 }
 
 /**
@@ -493,7 +495,7 @@ void
 mypaint_brush_set_state(MyPaintBrush *self, MyPaintBrushState i, float value)
 {
     assert (i < MYPAINT_BRUSH_STATES_COUNT);
-    self->states[i] = value;
+    self->dynamics.states[i] = value;
 }
 /**
  * mypaint_brush_set_smudge_bucket_state: (skip)
@@ -584,9 +586,8 @@ int mypaint_brush_get_max_smudge_bucket_used(const MyPaintBrush* self)
 }
 
   // returns the fraction still left after t seconds
-  static inline float decay (float T_const, float t)
+  float exp_decay (float T_const, float t)
   {
-    // the argument might not make mathematical sense (whatever.)
     if (T_const <= 0.001) {
       return 0.0;
     }
@@ -595,44 +596,12 @@ int mypaint_brush_get_max_smudge_bucket_used(const MyPaintBrush* self)
     return expf(arg);
   }
 
-  float exp_decay (float T_const, float t)
-  {
-    return decay(T_const, t);
-  }
-
-
   void settings_base_values_have_changed (MyPaintBrush *self)
   {
-    // precalculate stuff that does not change dynamically
-
-    // Precalculate how the physical speed will be mapped to the speed input value.
-    // The formula for this mapping is:
-    //
-    // y = log(gamma+x)*m + q;
-    //
-    // x: the physical speed (pixels per basic dab radius)
-    // y: the speed input that will be reported
-    // gamma: parameter set by the user (small means a logarithmic mapping, big linear)
-    // m, q: parameters to scale and translate the curve
-    //
-    // The code below calculates m and q given gamma and two hardcoded constraints.
-    //
-    for (int i = 0; i < 2; i++) {
-      const float gamma = expf(i == 0 ? BASEVAL(self, SPEED1_GAMMA) : BASEVAL(self, SPEED2_GAMMA));
-
-      const float fix1_x = 45.0;
-      const float fix1_y = 0.5;
-      const float fix2_x = 45.0;
-      const float fix2_dy = 0.015;
-
-      const float c1 = log(fix1_x + gamma);
-      const float m = fix2_dy * (fix2_x + gamma);
-      const float q = fix1_y - m * c1;
-
-      self->speed_mapping_gamma[i] = gamma;
-      self->speed_mapping_m[i] = m;
-      self->speed_mapping_q[i] = q;
-    }
+    mypaint_dynamics_base_changed(self->dynamics.owner, MYPAINT_BRUSH_SETTING_SPEED1_GAMMA,
+                                BASEVAL(self, SPEED1_GAMMA));
+    mypaint_dynamics_base_changed(self->dynamics.owner, MYPAINT_BRUSH_SETTING_SPEED2_GAMMA,
+                                BASEVAL(self, SPEED2_GAMMA));
   }
 
 typedef struct {
@@ -713,253 +682,33 @@ directional_offsets(const MyPaintBrush *self, float base_radius, int brush_flip)
     return mypaint_directional_offsets(&direction, base_radius);
 }
 
-// Debugging: print brush inputs/states (not all of them)
-void print_inputs(MyPaintBrush *self, float* inputs)
+void print_inputs(MyPaintBrush *self, float *inputs)
 {
-    printf(
-        "press=% 4.3f, speed1=% 4.4f\tspeed2=% 4.4f",
-        INPUT(PRESSURE),
-        INPUT(SPEED1),
-        INPUT(SPEED2)
-        );
-    printf(
-        "\tstroke=% 4.3f\tcustom=% 4.3f",
-        INPUT(STROKE),
-        INPUT(CUSTOM)
-        );
-    printf(
-        "\tviewzoom=% 4.3f\tviewrotation=% 4.3f",
-        INPUT(VIEWZOOM),
-        STATE(self, VIEWROTATION)
-        );
-    printf(
-        "\tasc=% 4.3f\tdir=% 4.3f\tdec=% 4.3f\tdabang=% 4.3f",
-        INPUT(TILT_ASCENSION),
-        INPUT(DIRECTION),
-        INPUT(TILT_DECLINATION),
-        STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE)
-        );
-    printf(
-        "\txtilt=% 4.3f\tytilt=% 4.3fattack=% 4.3f",
-        INPUT(TILT_DECLINATIONX),
-        INPUT(TILT_DECLINATIONY),
-        INPUT(ATTACK_ANGLE)
-        );
-    printf("\n");
+    mypaint_dynamics_print_inputs(inputs, STATE(self, VIEWROTATION),
+                                 STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE));
 }
 
-  // This function runs a brush "simulation" step. Usually it is
-  // called once or twice per dab. In theory the precision of the
-  // "simulation" gets better when it is called more often. In
-  // practice this only matters if there are some highly nonlinear
-  // mappings in critical places or extremely few events per second.
-  //
-  typedef struct {
-    Offsets position, displacement, velocity;
-    float zoom, seconds, dabs, base_radius;
-  } MotionFilterStep;
+static inline StepContext brush_step_context(const MyPaintBrush *self, float zoom, float rotation)
+{
+    const StepContext context = {self->settings, self->random_input, zoom, rotation, self->print_inputs};
+    return context;
+}
 
-  typedef struct {
-    float *position, *velocity, *slow_speed, *direction, *direction_angle;
-    MotionFilterStep step;
-  } MotionFilterFrame;
-
-  // Rust borrows these pairs of adjacent floats directly from the state array.
-  typedef char MotionFilterStateLayout[
-    MYPAINT_BRUSH_STATE_ACTUAL_Y == MYPAINT_BRUSH_STATE_ACTUAL_X + 1 &&
-    MYPAINT_BRUSH_STATE_NORM_DY_SLOW == MYPAINT_BRUSH_STATE_NORM_DX_SLOW + 1 &&
-    MYPAINT_BRUSH_STATE_NORM_SPEED2_SLOW == MYPAINT_BRUSH_STATE_NORM_SPEED1_SLOW + 1 &&
-    MYPAINT_BRUSH_STATE_DIRECTION_DY == MYPAINT_BRUSH_STATE_DIRECTION_DX + 1 &&
-    MYPAINT_BRUSH_STATE_DIRECTION_ANGLE_DY == MYPAINT_BRUSH_STATE_DIRECTION_ANGLE_DX + 1
-    ? 1 : -1];
-
-  typedef struct {
-    size_t tracking, speed[2], offset, direction;
-  } MotionSettingIndices;
-
-#if defined(__GNUC__) && !defined(_WIN32)
-  __attribute__((visibility("hidden")))
-#endif
-  float mypaint_evaluate_settings_and_filter_motion(MyPaintMapping *const *mappings,
-      float *values, size_t count, const float *inputs, const MotionFilterFrame *frame,
-      MotionFilterTimes *times, const MotionSettingIndices *indices);
-
-  static inline float evaluate_settings_and_filter_motion(MyPaintBrush *self,
-      const float *inputs, MotionFilterStep step)
-  {
-    const MotionFilterFrame frame = {
-      &STATE(self, ACTUAL_X), &STATE(self, NORM_DX_SLOW), &STATE(self, NORM_SPEED1_SLOW),
-      &STATE(self, DIRECTION_DX), &STATE(self, DIRECTION_ANGLE_DX),
-      step,
+// Step amounts describe the motion between the current position and the next dab or event.
+void update_states_and_setting_values(MyPaintBrush *self, float step_ddab, float step_dx, float step_dy,
+                                      float step_dpressure, float step_declination, float step_ascension,
+                                      float step_dtime, float step_viewzoom, float step_viewrotation,
+                                      float step_declinationx, float step_declinationy, float step_barrel_rotation)
+{
+    const StrokeStep step = {
+        step_dx, step_dy,
+        {step_dpressure, step_declination, step_declinationx, step_declinationy,
+         step_ascension, step_barrel_rotation},
+        step_dtime, step_ddab,
     };
-    static const MotionSettingIndices indices = {
-      MYPAINT_BRUSH_SETTING_SLOW_TRACKING_PER_DAB,
-      {MYPAINT_BRUSH_SETTING_SPEED1_SLOWNESS, MYPAINT_BRUSH_SETTING_SPEED2_SLOWNESS},
-      MYPAINT_BRUSH_SETTING_OFFSET_BY_SPEED_SLOWNESS, MYPAINT_BRUSH_SETTING_DIRECTION_FILTER,
-    };
-    return mypaint_evaluate_settings_and_filter_motion(self->settings,
-        self->settings_value, MYPAINT_BRUSH_SETTINGS_COUNT, inputs,
-        &frame, &self->motion_filter_times, &indices);
-  }
-
-  // Step amounts describe the motion between the current position and the next dab or event.
-  void update_states_and_setting_values (MyPaintBrush *self, float step_ddab, float step_dx, float step_dy, float step_dpressure, float step_declination, float step_ascension, float step_dtime, float step_viewzoom, float step_viewrotation, float step_declinationx, float step_declinationy, float step_barrel_rotation)
-  {
-    if (step_dtime < 0.0) {
-      printf("Time is running backwards!\n");
-      step_dtime = 0.001;
-    } else if (step_dtime == 0.0) {
-      // FIXME: happens about every 10th start, workaround (against division by zero)
-      step_dtime = 0.001;
-    }
-
-    STATE(self, X) += step_dx;
-    STATE(self, Y) += step_dy;
-    STATE(self, PRESSURE) += step_dpressure;
-
-    STATE(self, DECLINATION) += step_declination;
-    STATE(self, ASCENSION) += step_ascension;
-    STATE(self, DECLINATIONX) += step_declinationx;
-    STATE(self, DECLINATIONY) += step_declinationy;
-
-    STATE(self, VIEWZOOM) = step_viewzoom;
-    const float viewrotation = mod_arith(DEGREES(step_viewrotation) + 180.0, 360.0) - 180.0;
-    STATE(self, VIEWROTATION) = viewrotation;
-
-    { // Gridmap state update
-        const float x = STATE(self, ACTUAL_X);
-        const float y = STATE(self, ACTUAL_Y);
-        const float scale_log = SETTING(self, GRIDMAP_SCALE);
-        const float scale = scale_log == 0.0f ? 1.0f : expf(scale_log);
-        const float scale_x = SETTING(self, GRIDMAP_SCALE_X);
-        const float scale_y = SETTING(self, GRIDMAP_SCALE_Y);
-        const float scaled_size = scale * GRID_SIZE;
-        const float abs_x = fabsf(x * scale_x);
-        const float abs_y = fabsf(y * scale_y);
-        const gboolean finite_size = isfinite(scaled_size);
-        // Coordinates inside the first tile have a zero wrap count.
-        const float wrapped_x = finite_size && abs_x < scaled_size ? abs_x : mod_arith(abs_x, scaled_size);
-        const float wrapped_y = finite_size && abs_y < scaled_size ? abs_y : mod_arith(abs_y, scaled_size);
-        STATE(self, GRIDMAP_X) = wrapped_x / scaled_size * GRID_SIZE;
-        STATE(self, GRIDMAP_Y) = wrapped_y / scaled_size * GRID_SIZE;
-        if (x < 0.0) {
-            STATE(self, GRIDMAP_X) = GRID_SIZE - STATE(self, GRIDMAP_X);
-        }
-        if (y < 0.0) {
-            STATE(self, GRIDMAP_Y) = GRID_SIZE - STATE(self, GRIDMAP_Y);
-        }
-    }
-
-    const float base_radius = self->base_radius.unclamped;
-    const float base_radius_log = self->base_radius.log;
-    STATE(self, BARREL_ROTATION) += step_barrel_rotation;
-
-    // FIXME: does happen (interpolation problem?)
-    if (STATE(self, PRESSURE) <= 0.0) STATE(self, PRESSURE) = 0.0;
-    const float pressure = STATE(self, PRESSURE);
-
-    { // start / end stroke (for "stroke" input only)
-      const float lim = 0.0001;
-      const float threshold = BASEVAL(self, STROKE_THRESHOLD);
-      const float started = STATE(self, STROKE_STARTED);
-      if (!started && pressure > threshold + lim) {
-        // start new stroke
-        STATE(self, STROKE_STARTED) = 1;
-        STATE(self, STROKE) = 0.0;
-      } else if (started && pressure <= threshold * 0.9 + lim) {
-        // end stroke
-        STATE(self, STROKE_STARTED) = 0;
-      }
-    }
-
-    // now follows input handling
-
-    float inputs[MYPAINT_BRUSH_INPUTS_COUNT];
-
-    INPUT(PRESSURE) = pressure * self->pressure_gain;
-
-    const float m0 = self->speed_mapping_m[0];
-    const float q0 = self->speed_mapping_q[0];
-    const float m1 = self->speed_mapping_m[1];
-    const float q1 = self->speed_mapping_q[1];
-    INPUT(SPEED1) = log(self->speed_mapping_gamma[0] + STATE(self, NORM_SPEED1_SLOW)) * m0 + q0;
-    INPUT(SPEED2) = log(self->speed_mapping_gamma[1] + STATE(self, NORM_SPEED2_SLOW)) * m1 + q1;
-
-    INPUT(RANDOM) = self->random_input;
-    INPUT(STROKE) = MIN(STATE(self, STROKE), 1.0);
-
-    //correct direction for varying view rotation
-    const float dir_angle = atan2f(STATE(self, DIRECTION_DY), STATE(self, DIRECTION_DX));
-    INPUT(DIRECTION) = mod_arith(DEGREES(dir_angle) + viewrotation + 180.0, 180.0);
-    const float dir_angle_360 = atan2f(STATE(self, DIRECTION_ANGLE_DY), STATE(self, DIRECTION_ANGLE_DX));
-    INPUT(DIRECTION_ANGLE) = fmodf(DEGREES(dir_angle_360) + viewrotation + 360.0, 360.0) ;
-    INPUT(TILT_DECLINATION) = STATE(self, DECLINATION);
-    //correct ascension for varying view rotation, use custom mod
-    INPUT(TILT_ASCENSION) = mod_arith(STATE(self, ASCENSION) + viewrotation + 180.0, 360.0) - 180.0;
-    if (!self->viewzoom_input_valid ||
-        memcmp(&self->viewzoom_input_zoom, &step_viewzoom, sizeof(step_viewzoom)) != 0) {
-        self->viewzoom_input = base_radius_log - logf(base_radius / step_viewzoom);
-        self->viewzoom_input_zoom = step_viewzoom;
-        self->viewzoom_input_valid = TRUE;
-    }
-    INPUT(VIEWZOOM) = self->viewzoom_input;
-    INPUT(ATTACK_ANGLE) = smallest_angular_difference(STATE(self, ASCENSION), mod_arith(DEGREES(dir_angle_360) + 90, 360));
-    INPUT(BRUSH_RADIUS) = base_radius_log;
-
-    INPUT(GRIDMAP_X) = CLAMP(STATE(self, GRIDMAP_X), 0.0, GRID_SIZE);
-    INPUT(GRIDMAP_Y) = CLAMP(STATE(self, GRIDMAP_Y), 0.0, GRID_SIZE);
-
-    INPUT(TILT_DECLINATIONX) = STATE(self, DECLINATIONX);
-    INPUT(TILT_DECLINATIONY) = STATE(self, DECLINATIONY);
-
-    INPUT(CUSTOM) = STATE(self, CUSTOM_INPUT);
-    INPUT(BARREL_ROTATION) = mod_arith(STATE(self, BARREL_ROTATION), 360);
-
-    if (self->print_inputs) {
-        print_inputs(self, inputs);
-    }
-
-    const MotionFilterStep motion = {
-      {STATE(self, X), STATE(self, Y)}, {step_dx, step_dy}, {step_dx / step_dtime, step_dy / step_dtime},
-      STATE(self, VIEWZOOM), step_dtime, step_ddab, base_radius,
-    };
-    const float norm_dist = evaluate_settings_and_filter_motion(self, inputs, motion);
-
-    STATE(self, DABS_PER_BASIC_RADIUS) = SETTING(self, DABS_PER_BASIC_RADIUS);
-    STATE(self, DABS_PER_ACTUAL_RADIUS) = SETTING(self, DABS_PER_ACTUAL_RADIUS);
-    STATE(self, DABS_PER_SECOND) = SETTING(self, DABS_PER_SECOND);
-
-    { // custom input
-      const float fac = 1.0 - decay(SETTING(self, CUSTOM_INPUT_SLOWNESS), 0.1);
-      STATE(self, CUSTOM_INPUT) += (SETTING(self, CUSTOM_INPUT) - STATE(self, CUSTOM_INPUT)) * fac;
-    }
-
-    { // stroke length
-      const float frequency = expf(-SETTING(self, STROKE_DURATION_LOGARITHMIC));
-      const float stroke = MAX(0, STATE(self, STROKE) + norm_dist * frequency);
-      const float wrap = 1.0 + MAX(0, SETTING(self, STROKE_HOLDTIME));
-      // If the hold time is above 9.9, it is considered infinite, and if the stroke value has reached
-      // that threshold it is no longer updated (until the stroke is reset, or the hold time changes).
-      if (stroke >= wrap && wrap > 9.9 + 1.0) {
-        STATE(self, STROKE) = 1.0;
-      } else if (stroke >= wrap) {
-        STATE(self, STROKE) = fmodf(stroke, wrap);
-      } else {
-        STATE(self, STROKE) = stroke;
-      }
-    }
-
-    // calculate final radius
-    const float radius_log = SETTING(self, RADIUS_LOGARITHMIC);
-    STATE(self, ACTUAL_RADIUS) = expf(radius_log);
-    if (STATE(self, ACTUAL_RADIUS) < ACTUAL_RADIUS_MIN) STATE(self, ACTUAL_RADIUS) = ACTUAL_RADIUS_MIN;
-    if (STATE(self, ACTUAL_RADIUS) > ACTUAL_RADIUS_MAX) STATE(self, ACTUAL_RADIUS) = ACTUAL_RADIUS_MAX;
-
-    // aspect ratio (needs to be calculated here because it can affect the dab spacing)
-    STATE(self, ACTUAL_ELLIPTICAL_DAB_RATIO) = SETTING(self, ELLIPTICAL_DAB_RATIO);
-    // correct dab angle for view rotation
-    STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE) = mod_arith(SETTING(self, ELLIPTICAL_DAB_ANGLE) - viewrotation + 180.0, 180.0) - 180.0;
-  }
+    const StepContext context = brush_step_context(self, step_viewzoom, step_viewrotation);
+    mypaint_dynamics_update(self->dynamics.owner, &step, &context);
+}
 
   float *fetch_smudge_bucket(MyPaintBrush *self) {
     if (!self->smudge_buckets || !self->num_buckets) {
@@ -1130,63 +879,10 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
         eraser_target_alpha, dab_ratio, dab_angle, lock_alpha, colorize, posterize, posterize_num, paint_factor);
   }
 
-  typedef struct {
-    float x, y;
-    float ellipse_ratio, ellipse_angle;
-    float dabs_per_actual_radius, dabs_per_base_radius, dabs_per_second;
-  } DabSpacing;
-
-  typedef struct {
-    float pressure;
-    float declination, declination_x, declination_y, ascension;
-    float barrel_rotation;
-  } TabletInput;
-
-  typedef struct {
-    DabSpacing spacing;
-    TabletInput input;
-  } StepOrigin;
-
-  typedef struct {
-    float x, y;
-    TabletInput input;
-  } StrokeEvent;
-
-  typedef struct {
-    float dx, dy;
-    TabletInput input_delta;
-    float seconds, dabs;
-  } StrokeStep;
-
-#if defined(__GNUC__) && !defined(_WIN32)
-  __attribute__((visibility("hidden")))
-#endif
-  float mypaint_count_dabs(const DabSpacing *spacing, float *actual_radius,
-                           float x, float y, float seconds, float base_radius);
-
-#if defined(__GNUC__) && !defined(_WIN32)
-  __attribute__((visibility("hidden")))
-#endif
-  int mypaint_next_stroke_step(const StepOrigin *origin, const StrokeEvent *event,
-                              double seconds_left, float base_radius, float *actual_radius,
-                              float *partial_dabs, StrokeStep *step);
-
-  static inline DabSpacing brush_dab_spacing(const MyPaintBrush *self)
-  {
-    const DabSpacing spacing = {
-      STATE(self, X), STATE(self, Y),
-      STATE(self, ACTUAL_ELLIPTICAL_DAB_RATIO), STATE(self, ACTUAL_ELLIPTICAL_DAB_ANGLE),
-      STATE(self, DABS_PER_ACTUAL_RADIUS), STATE(self, DABS_PER_BASIC_RADIUS), STATE(self, DABS_PER_SECOND),
-    };
-    return spacing;
-  }
-
   // How many dabs will be drawn between the current and the next (x, y, +dt) position?
   float count_dabs_to (MyPaintBrush *self, float x, float y, float dt)
   {
-    const DabSpacing spacing = brush_dab_spacing(self);
-    return mypaint_count_dabs(&spacing, &STATE(self, ACTUAL_RADIUS), x, y, dt,
-                             self->base_radius.for_spacing);
+    return mypaint_dynamics_count(self->dynamics.owner, x, y, dt);
   }
 
   /**
@@ -1253,48 +949,13 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
       dtime = 0.0001;
     }
 
-    // skip some length of input if requested (for stable tracking noise)
-    if (self->skip > 0.001) {
-      float dist = hypotf(self->skip_last_x-x, self->skip_last_y-y);
-      self->skip_last_x = x;
-      self->skip_last_y = y;
-      self->skipped_dtime += dtime;
-      self->skip -= dist;
-      dtime = self->skipped_dtime;
-
-      if (self->skip > 0.001 && !(dtime > max_dtime || self->reset_requested))
-        return FALSE;
-
-      // skipped
-      self->skip = 0;
-      self->skip_last_x = 0;
-      self->skip_last_y = 0;
-      self->skipped_dtime = 0;
+    CursorEvent cursor = {dtime, x, y};
+    if (!mypaint_dynamics_move_cursor(self->dynamics.owner, &cursor, self->reset_requested, self->rng)) {
+      return FALSE;
     }
-
-    { // calculate the actual "virtual" cursor position
-
-      // noise first
-      if (self->tracking_noise) {
-        const float noise = self->base_radius.unclamped * self->tracking_noise;
-
-        if (noise > 0.001) {
-          // we need to skip some length of input to make
-          // tracking noise independent from input frequency
-          self->skip = 0.5*noise;
-          self->skip_last_x = x;
-          self->skip_last_y = y;
-
-          // add noise
-          x += noise * rand_gauss(self->rng);
-          y += noise * rand_gauss(self->rng);
-        }
-      }
-
-      const float fac = 1.0 - decay(self->slow_tracking, 100.0 * dtime);
-      x = STATE(self, X) + (x - STATE(self, X)) * fac;
-      y = STATE(self, Y) + (y - STATE(self, Y)) * fac;
-    }
+    dtime = cursor.seconds;
+    x = cursor.x;
+    y = cursor.y;
 
     if (dtime > max_dtime || self->reset_requested) {
       self->reset_requested = FALSE;
@@ -1328,23 +989,12 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
       {pressure, tilt_declination, tilt_declinationx, tilt_declinationy, tilt_ascension, barrel_rotation * 360},
     };
     float partial_dabs = STATE(self, PARTIAL_DABS);
-    StrokeStep step;
+    AdvanceResult step;
     for (;;) {
-      const StepOrigin origin = {
-        brush_dab_spacing(self),
-        {STATE(self, PRESSURE), STATE(self, DECLINATION), STATE(self, DECLINATIONX),
-         STATE(self, DECLINATIONY), STATE(self, ASCENSION), STATE(self, BARREL_ROTATION)},
-      };
-      const int draw = mypaint_next_stroke_step(&origin, &event, dtime_left,
-          self->base_radius.for_spacing, &STATE(self, ACTUAL_RADIUS), &partial_dabs, &step);
-
-      // Advance even for the final step without a dab. Rapid dynamics can change
-      // the radius and hence the spacing before the next dab.
-      update_states_and_setting_values(self, step.dabs, step.dx, step.dy,
-          step.input_delta.pressure, step.input_delta.declination, step.input_delta.ascension,
-          step.seconds, viewzoom, viewrotation, step.input_delta.declination_x,
-          step.input_delta.declination_y, step.input_delta.barrel_rotation);
-      if (!draw) break;
+      const StepContext context = brush_step_context(self, viewzoom, viewrotation);
+      // Dynamics advance even for the final step, when no dab is drawn.
+      step = mypaint_dynamics_advance(self->dynamics.owner, &event, dtime_left, &partial_dabs, &context);
+      if (!step.draw) break;
 
       // Flips between 1 and -1, used for "mirrored" offsets.
       STATE(self, FLIP) *= -1;
@@ -1390,7 +1040,7 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
         // but only if pressure is not being released
         // FIXME: use some smoothed state for dpressure, not the output of the interpolation code
         //        (which might easily wrongly give dpressure == 0)
-        if (step.input_delta.pressure >= 0) {
+        if (step.pressure_delta >= 0) {
           return TRUE;
         }
       }

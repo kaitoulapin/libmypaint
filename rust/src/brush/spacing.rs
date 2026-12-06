@@ -11,11 +11,10 @@ pub(crate) trait Math: GeometryMath {
     fn sqrt(value: f64) -> f64;
 }
 
-#[repr(C)]
 pub(crate) struct BaseRadius {
-    log: f32,
-    unclamped: f32,
-    for_spacing: f32,
+    pub(super) log: f32,
+    pub(super) unclamped: f32,
+    pub(super) for_spacing: f32,
 }
 
 impl BaseRadius {
@@ -30,7 +29,6 @@ impl BaseRadius {
     }
 }
 
-#[repr(C)]
 pub(crate) struct Spacing {
     pub origin: Point,
     pub ellipse_ratio: f32,

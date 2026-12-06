@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-use super::geometry::Libm;
-use crate::brush::geometry::Point;
 use crate::brush::mapping;
-use crate::brush::motion::{FilterSettings, FilterState, FilterStep, FilterTimes};
 use core::{ffi::c_int, mem::MaybeUninit, slice};
 
 const MAX_POINTS: usize = 64;
@@ -21,7 +18,7 @@ pub struct MyPaintMapping {
     base_value: f32,
     inputs: c_int,
     points: *const ControlPoints,
-    inputs_used: c_int,
+    pub(super) inputs_used: c_int,
     point_counts: *const c_int,
 }
 
@@ -127,61 +124,4 @@ pub unsafe extern "C" fn mypaint_mapping_calculate_many(
         };
         value.write(setting);
     }
-}
-
-#[repr(C)]
-pub(crate) struct MotionSettingIndices {
-    tracking: usize,
-    speed: [usize; 2],
-    offset: usize,
-    direction: usize,
-}
-
-#[repr(C)]
-pub(crate) struct MotionFilterFrame {
-    position: *mut Point,
-    velocity: *mut Point,
-    slow_speed: *mut [f32; 2],
-    direction: *mut Point,
-    direction_angle: *mut Point,
-    step: FilterStep,
-}
-
-/// # Safety
-/// The mapping, values and input buffers must meet the batch evaluator's
-/// requirements. All setting indices must be below count. The frame must be
-/// initialized and each of its state pointers must address an initialized pair
-/// of floats. These pairs and the cached times must be disjoint and exclusively
-/// accessible for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_evaluate_settings_and_filter_motion(
-    mappings: *const *const MyPaintMapping,
-    values: *mut MaybeUninit<f32>,
-    count: usize,
-    data: *const f32,
-    frame: *const MotionFilterFrame,
-    times: *mut FilterTimes,
-    indices: *const MotionSettingIndices,
-) -> f32 {
-    unsafe { mypaint_mapping_calculate_many(mappings, values, count, data) };
-    let indices = unsafe { &*indices };
-    let setting = |index| unsafe { values.add(index).read().assume_init() };
-    let constant = |index| unsafe { (*mappings.add(index).read()).inputs_used == 0 };
-    let settings = FilterSettings {
-        tracking: setting(indices.tracking),
-        speed: indices.speed.map(setting),
-        offset: setting(indices.offset),
-        direction: setting(indices.direction),
-        constant_offset: constant(indices.offset),
-        constant_direction: constant(indices.direction),
-    };
-    let frame = unsafe { &*frame };
-    let mut state = FilterState {
-        position: unsafe { &mut *frame.position },
-        velocity: unsafe { &mut *frame.velocity },
-        slow_speed: unsafe { &mut *frame.slow_speed },
-        direction: unsafe { &mut *frame.direction },
-        direction_angle: unsafe { &mut *frame.direction_angle },
-    };
-    state.update::<Libm>(&frame.step, &settings, unsafe { &mut *times })
 }

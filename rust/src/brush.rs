@@ -4,7 +4,9 @@
 //! Brush dynamics and setting evaluation.
 
 pub(crate) mod color;
+pub(crate) mod dynamics;
 pub(crate) mod geometry;
+pub(crate) mod indices;
 pub(crate) mod mapping;
 pub(crate) mod motion;
 pub(crate) mod smudge;

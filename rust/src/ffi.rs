@@ -6,6 +6,7 @@
 mod blend;
 mod color;
 mod dab_mask;
+mod dynamics;
 mod geometry;
 mod mapping;
 mod pigment;

@@ -333,10 +333,35 @@ def generate_public_settings_code():
     return content
 
 
+def generate_rust_indices():
+    lines = [
+        "// SPDX-License-Identifier: ISC",
+        "// SPDX-FileCopyrightText: 2026 libmypaint contributors",
+        "",
+        "// Generated from brushsettings.json by generate.py --rust-indices.",
+        "#![allow(dead_code)]",
+    ]
+    groups = (
+        ("input", [i.real_id for i in _INPUTS]),
+        ("setting", [i.real_internal_name for i in _SETTINGS]),
+        ("state", _STATES),
+    )
+    for module, names in groups:
+        lines += ["", f"pub(crate) mod {module} {{",
+                  f"    pub(crate) const COUNT: usize = {len(names)};"]
+        lines.extend(f"    pub(crate) const {name.upper()}: usize = {i};"
+                     for i, name in enumerate(names))
+        lines.append("}")
+    return "\n".join(lines)
+
+
 if __name__ == '__main__':
     script = sys.argv[0]
     source = os.path.join(os.path.dirname(script), _ORIG_FILE)
     _init_globals_from_json(source)
+    if sys.argv[1:] == ["--rust-indices"]:
+        print(generate_rust_indices())
+        sys.exit(0)
     try:
         public_header_file, internal_header_file = sys.argv[1:]
     except Exception:
