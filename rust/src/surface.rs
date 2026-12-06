@@ -5,3 +5,4 @@
 
 pub(crate) mod blend;
 pub(crate) mod dab_mask;
+pub(crate) mod pigment;

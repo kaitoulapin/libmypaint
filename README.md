@@ -126,6 +126,8 @@ the original libmypaint stream.
 
 Original Rust code is available under Apache-2.0 or MIT at your option.
 The ported mapping and blending code retains its ISC license and attribution.
+The [fastapprox functions](rust/src/surface/pigment/fast_pow.rs) retain their
+BSD-3-Clause license and attribution.
 The [Knuth implementation](rust/src/rng/knuth.rs) retains its Unlicense
 dedication. The [xoshiro256+ implementation](rust/src/rng/xoshiro256_plus.rs)
 retains the upstream public-domain notice.

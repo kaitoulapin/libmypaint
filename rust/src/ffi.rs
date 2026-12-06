@@ -6,6 +6,7 @@
 mod blend;
 mod dab_mask;
 mod mapping;
+mod pigment;
 mod rng;
 
 #[cfg(not(test))]

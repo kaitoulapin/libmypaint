@@ -19,7 +19,7 @@ pub struct MyPaintBlendColor {
 /// with exclusive access to the RGBA data. Each buffer's byte length must
 /// fit in `isize`.
 #[inline]
-unsafe fn blend_bounded_mask(
+pub(super) unsafe fn blend_bounded_mask(
     mask: *const u16,
     mask_length: usize,
     rgba: *mut u16,
@@ -36,7 +36,7 @@ unsafe fn blend_bounded_mask(
 /// initialized RGBA words for all covered pixels and skips. The mask and
 /// output must be valid, aligned and disjoint, with exclusive access to RGBA.
 #[inline]
-unsafe fn blend_terminated_mask(
+pub(super) unsafe fn blend_terminated_mask(
     mut mask: *const u16,
     mut rgba: *mut u16,
     mut blend_pixel: impl FnMut(&mut [u16; 4], u16),

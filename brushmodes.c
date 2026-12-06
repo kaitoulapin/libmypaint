@@ -47,65 +47,6 @@
 // resultColor = topColor + (1.0 - topAlpha) * bottomColor
 //
 
-void draw_dab_pixels_BlendMode_Normal_Paint (uint16_t * mask,
-                                       uint16_t * rgba,
-                                       uint16_t color_r,
-                                       uint16_t color_g,
-                                       uint16_t color_b,
-                                       uint16_t opacity) {
-
-  // convert top to spectral.  Already straight color
-  float spectral_a[10] = {0};
-  rgb_to_spectral((float)color_r / (1 << 15), (float)color_g / (1 << 15), (float)color_b / (1 << 15), spectral_a);
-  // pigment-mode does not like very low opacity, probably due to rounding
-  // errors with int->float->int round-trip.  Once we convert to pure
-  // float engine this might be fixed.  For now enforce a minimum opacity:
-  opacity = MAX(opacity, 150);
-
-  while (1) {
-    for (; mask[0]; mask++, rgba+=4) {
-      uint32_t opa_a = mask[0]*(uint32_t)opacity/(1<<15); // topAlpha
-      uint32_t opa_b = (1<<15)-opa_a; // bottomAlpha
-      // optimization- if background has 0 alpha we can just do normal additive
-      // blending since there is nothing to mix with.
-      if (rgba[3] <= 0) {
-        rgba[3] = opa_a + opa_b * rgba[3] / (1<<15);
-        rgba[0] = (opa_a*color_r + opa_b*rgba[0])/(1<<15);
-        rgba[1] = (opa_a*color_g + opa_b*rgba[1])/(1<<15);
-        rgba[2] = (opa_a*color_b + opa_b*rgba[2])/(1<<15);
-        continue;
-      }
-      //alpha-weighted ratio for WGM (sums to 1.0)
-      float fac_a = (float)opa_a / (opa_a + opa_b * rgba[3] / (1<<15));
-      float fac_b = 1.0 - fac_a;
-
-      //convert bottom to spectral.  Un-premult alpha to obtain reflectance
-      //color noise is not a problem since low alpha also implies low weight
-      float spectral_b[10] = {0};
-
-      rgb_to_spectral((float)rgba[0] / rgba[3], (float)rgba[1] / rgba[3], (float)rgba[2] / rgba[3], spectral_b);
-
-      // mix to the two spectral reflectances using WGM
-      float spectral_result[10] = {0};
-      for (int i=0; i<10; i++) {
-        spectral_result[i] = fastpow(spectral_a[i], fac_a) * fastpow(spectral_b[i], fac_b);
-      }
-
-      // convert back to RGB and premultiply alpha
-      float rgb_result[3] = {0};
-      spectral_to_rgb(spectral_result, rgb_result);
-      rgba[3] = opa_a + opa_b * rgba[3] / (1<<15);
-
-      for (int i=0; i<3; i++) {
-        rgba[i] =(rgb_result[i] * rgba[3]) + 0.5;
-      }
-    }
-    if (!mask[1]) break;
-    rgba += mask[1];
-    mask += 2;
-  }
-};
-
 //Posterize.  Basically exactly like GIMP's posterize
 //reduces colors by adjustable amount (posterize_num).
 //posterize the canvas, then blend that via opacity

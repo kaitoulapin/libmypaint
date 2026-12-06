@@ -21,6 +21,13 @@ void draw_dab_pixels_BlendMode_Normal_Paint (uint16_t * mask,
                                        uint16_t color_g,
                                        uint16_t color_b,
                                        uint16_t opacity);
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+void mypaint_blend_normal_paint(const uint16_t *mask, size_t mask_length,
+                                uint16_t *rgba, size_t pixels, uint16_t color_r,
+                                uint16_t color_g, uint16_t color_b, uint16_t opacity);
+
 void
 draw_dab_pixels_BlendMode_Color (uint16_t *mask,
                                  uint16_t *rgba, // b=bottom, premult

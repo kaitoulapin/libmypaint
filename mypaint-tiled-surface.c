@@ -297,8 +297,9 @@ process_op(uint16_t *rgba_p, uint16_t *mask,
     if (op->paint > 0.0) {
       if (op->normal) {
         if (op->color_a == 1.0) {
-          draw_dab_pixels_BlendMode_Normal_Paint(mask, rgba_p,
-                                           op->color_r, op->color_g, op->color_b, op->normal*op->opaque*op->paint*(1<<15));
+          mypaint_blend_normal_paint(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
+                                     op->color_r, op->color_g, op->color_b,
+                                     op->normal*op->opaque*op->paint*(1<<15));
         } else {
           // normal case for brushes that use smudging (eg. watercolor)
           draw_dab_pixels_BlendMode_Normal_and_Eraser_Paint(mask, rgba_p,
