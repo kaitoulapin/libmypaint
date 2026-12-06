@@ -302,16 +302,16 @@ process_op(uint16_t *rgba_p, uint16_t *mask,
                                      op->normal*op->opaque*op->paint*(1<<15));
         } else {
           // normal case for brushes that use smudging (eg. watercolor)
-          draw_dab_pixels_BlendMode_Normal_and_Eraser_Paint(mask, rgba_p,
-                                                      op->color_r, op->color_g, op->color_b, op->color_a*(1<<15),
-                                                      op->normal*op->opaque*op->paint*(1<<15));
+          const MyPaintBlendColor color = {op->color_r, op->color_g, op->color_b, op->color_a*(1<<15)};
+          mypaint_blend_normal_and_eraser_paint(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
+                                                color, op->normal*op->opaque*op->paint*(1<<15));
         }
       }
 
       if (op->lock_alpha && op->color_a != 0) {
-        draw_dab_pixels_BlendMode_LockAlpha_Paint(mask, rgba_p,
-                                            op->color_r, op->color_g, op->color_b,
-                                            op->lock_alpha*op->opaque*(1 - op->colorize)*(1 - op->posterize)*op->paint*(1<<15));
+        mypaint_blend_lock_alpha_paint(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
+                                        op->color_r, op->color_g, op->color_b,
+                                        op->lock_alpha*op->opaque*(1 - op->colorize)*(1 - op->posterize)*op->paint*(1<<15));
       }
     }
     

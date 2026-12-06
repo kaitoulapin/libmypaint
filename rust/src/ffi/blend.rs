@@ -6,10 +6,10 @@ use core::{mem, slice};
 
 #[repr(C)]
 pub struct MyPaintBlendColor {
-    r: u16,
-    g: u16,
-    b: u16,
-    a: u16,
+    pub(super) r: u16,
+    pub(super) g: u16,
+    pub(super) b: u16,
+    pub(super) a: u16,
 }
 
 /// # Safety
