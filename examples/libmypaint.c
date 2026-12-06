@@ -18,4 +18,3 @@
 #include "mypaint-surface.c"
 #include "mypaint-tiled-surface.c"
 #include "mypaint-rectangle.c"
-#include "mypaint-mapping.c"

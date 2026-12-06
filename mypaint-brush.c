@@ -30,7 +30,6 @@
 #include "mypaint-brush.h"
 
 #include "mypaint-brush-settings.h"
-#include "mypaint-mapping.h"
 #include "helpers.h"
 #include "rng-double.h"
 
@@ -89,7 +88,6 @@ typedef struct {
 } StrokeStep;
 
 typedef struct {
-    MyPaintMapping *const *mappings;
     double random;
     float zoom, rotation;
     int print_inputs;
@@ -121,7 +119,7 @@ BRUSH_INTERNAL void mypaint_dynamics_update(BrushState *dynamics, const StrokeSt
 BRUSH_INTERNAL float mypaint_dynamics_count(BrushState *dynamics, float x, float y, float seconds);
 BRUSH_INTERNAL void mypaint_dynamics_print_inputs(const float *inputs, float rotation, float dab_angle);
 
-BRUSH_INTERNAL int mypaint_draw_brush_dab(BrushState *owner, MyPaintMapping *const *mappings,
+BRUSH_INTERNAL int mypaint_draw_brush_dab(BrushState *owner,
                                           RngDouble *rng, MyPaintSurface *surface,
                                           MyPaintSurfaceGetColorFunction get_color,
                                           const MyPaintSurfaceDrawDabFunction *draw, int linear);
@@ -133,6 +131,15 @@ BRUSH_INTERNAL int mypaint_brush_dab_update_smudge(const BrushState *owner, MyPa
                                                   MyPaintSurfaceGetColorFunction get_color,
                                                   float *bucket, float length, int x, int y,
                                                   float radius, float legacy, float paint);
+
+BRUSH_INTERNAL float mypaint_brush_mapping_base(const BrushState *owner, size_t setting);
+BRUSH_INTERNAL void mypaint_brush_mapping_set_n(BrushState *owner, size_t setting, size_t input, int len);
+BRUSH_INTERNAL int mypaint_brush_mapping_get_n(const BrushState *owner, size_t setting, size_t input);
+BRUSH_INTERNAL int mypaint_brush_mapping_input_count(const BrushState *owner, size_t setting);
+BRUSH_INTERNAL void mypaint_brush_mapping_set_point(BrushState *owner, size_t setting, size_t input,
+                                                    size_t index, float x, float y);
+BRUSH_INTERNAL void mypaint_brush_mapping_get_point(const BrushState *owner, size_t setting, size_t input,
+                                                    size_t index, float *x, float *y);
 
 #undef BRUSH_INTERNAL
 
@@ -169,10 +176,6 @@ struct MyPaintBrush {
     double random_input;
     RngDouble * rng;
 
-    // Those mappings describe how to calculate the current value for each setting.
-    // Most of settings will be constant (eg. only their base_value is used).
-    MyPaintMapping * settings[MYPAINT_BRUSH_SETTINGS_COUNT];
-
     gboolean reset_requested;
     json_object *brush_json;
     int refcount;
@@ -183,7 +186,7 @@ struct MyPaintBrush {
    here since it massively improves code readability.
 */
 #define STATE(self, state_name) ((self)->dynamics.states[MYPAINT_BRUSH_STATE_##state_name])
-#define BASEVAL(self, setting_name) (mypaint_mapping_get_base_value((self)->settings[MYPAINT_BRUSH_SETTING_##setting_name]))
+#define BASEVAL(self, setting_name) (mypaint_brush_mapping_base((self)->dynamics.owner, MYPAINT_BRUSH_SETTING_##setting_name))
 
 #include "glib/mypaint-brush.c"
 
@@ -229,9 +232,6 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
     }
 
     self->refcount = 1;
-    for (int i = 0; i < MYPAINT_BRUSH_SETTINGS_COUNT; i++) {
-      self->settings[i] = mypaint_mapping_new(MYPAINT_BRUSH_INPUTS_COUNT);
-    }
     self->rng = rng_double_new(1000);
     self->random_input = 0;
     self->print_inputs = FALSE;
@@ -250,9 +250,6 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
 void
 brush_free(MyPaintBrush *self)
 {
-    for (int i = 0; i < MYPAINT_BRUSH_SETTINGS_COUNT; i++) {
-        mypaint_mapping_free(self->settings[i]);
-    }
     rng_double_free (self->rng);
     self->rng = NULL;
 
@@ -344,7 +341,6 @@ void
 mypaint_brush_set_base_value(MyPaintBrush *self, MyPaintBrushSetting id, float value)
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
-    mypaint_mapping_set_base_value(self->settings[id], value);
     mypaint_dynamics_base_changed(self->dynamics.owner, id, value);
 }
 
@@ -357,7 +353,7 @@ float
 mypaint_brush_get_base_value(MyPaintBrush *self, MyPaintBrushSetting id)
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
-    return mypaint_mapping_get_base_value(self->settings[id]);
+    return mypaint_brush_mapping_base(self->dynamics.owner, id);
 }
 
 /**
@@ -369,7 +365,7 @@ void
 mypaint_brush_set_mapping_n(MyPaintBrush *self, MyPaintBrushSetting id, MyPaintBrushInput input, int n)
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
-    mypaint_mapping_set_n(self->settings[id], input, n);
+    mypaint_brush_mapping_set_n(self->dynamics.owner, id, input, n);
 }
 
 /**
@@ -380,7 +376,7 @@ mypaint_brush_set_mapping_n(MyPaintBrush *self, MyPaintBrushSetting id, MyPaintB
 int
 mypaint_brush_get_mapping_n(MyPaintBrush *self, MyPaintBrushSetting id, MyPaintBrushInput input)
 {
-    return mypaint_mapping_get_n(self->settings[id], input);
+    return mypaint_brush_mapping_get_n(self->dynamics.owner, id, input);
 }
 
 /**
@@ -392,7 +388,7 @@ gboolean
 mypaint_brush_is_constant(MyPaintBrush *self, MyPaintBrushSetting id)
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
-    return mypaint_mapping_is_constant(self->settings[id]);
+    return mypaint_brush_mapping_input_count(self->dynamics.owner, id) == 0;
 }
 
 /**
@@ -404,7 +400,7 @@ int
 mypaint_brush_get_inputs_used_n(MyPaintBrush *self, MyPaintBrushSetting id)
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
-    return mypaint_mapping_get_inputs_used_n(self->settings[id]);
+    return mypaint_brush_mapping_input_count(self->dynamics.owner, id);
 }
 
 /**
@@ -417,7 +413,7 @@ void
 mypaint_brush_set_mapping_point(MyPaintBrush *self, MyPaintBrushSetting id, MyPaintBrushInput input, int index, float x, float y)
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
-    mypaint_mapping_set_point(self->settings[id], input, index, x, y);
+    mypaint_brush_mapping_set_point(self->dynamics.owner, id, input, index, x, y);
 }
 
 /**
@@ -431,7 +427,7 @@ void
 mypaint_brush_get_mapping_point(MyPaintBrush *self, MyPaintBrushSetting id, MyPaintBrushInput input, int index, float *x, float *y)
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
-    mypaint_mapping_get_point(self->settings[id], input, index, x, y);
+    mypaint_brush_mapping_get_point(self->dynamics.owner, id, input, index, x, y);
 }
 
 /**
@@ -580,7 +576,7 @@ void print_inputs(MyPaintBrush *self, float *inputs)
 
 static inline StepContext brush_step_context(const MyPaintBrush *self, float zoom, float rotation)
 {
-    const StepContext context = {self->settings, self->random_input, zoom, rotation, self->print_inputs};
+    const StepContext context = {self->random_input, zoom, rotation, self->print_inputs};
     return context;
 }
 
@@ -617,7 +613,7 @@ update_smudge_color(const MyPaintBrush *self, MyPaintSurface *surface, float *bu
 gboolean
 prepare_and_draw_dab(MyPaintBrush *self, MyPaintSurface *surface, gboolean linear)
 {
-    return mypaint_draw_brush_dab(self->dynamics.owner, self->settings, self->rng, surface,
+    return mypaint_draw_brush_dab(self->dynamics.owner, self->rng, surface,
                                   mypaint_surface_get_color, &surface->draw_dab, linear);
 }
 
@@ -868,11 +864,15 @@ update_brush_setting_from_json_object(MyPaintBrush *self,
             return FALSE;
         }
 
-        const int number_of_mapping_points = json_object_array_length(input_obj);
+        const size_t number_of_mapping_points = json_object_array_length(input_obj);
+        if (number_of_mapping_points == 1 || number_of_mapping_points > 64) {
+            fprintf(stderr, "Warning: Invalid mapping point count for input %s\n", input_name);
+            return FALSE;
+        }
 
         mypaint_brush_set_mapping_n(self, setting_id, input_id, number_of_mapping_points);
 
-        for (int i=0; i<number_of_mapping_points; i++) {
+        for (size_t i = 0; i < number_of_mapping_points; ++i) {
             json_object *mapping_point = json_object_array_get_idx(input_obj, i);
 
             json_object *x_obj = json_object_array_get_idx(mapping_point, 0);

@@ -12,6 +12,8 @@ MyPaintMapping * mypaint_mapping_new(int inputs_);
 void mypaint_mapping_free(MyPaintMapping *self);
 float mypaint_mapping_get_base_value(MyPaintMapping *self);
 void mypaint_mapping_set_base_value(MyPaintMapping *self, float value);
+
+/* Input indices must be in the range [0, inputs_) passed to mypaint_mapping_new. */
 void mypaint_mapping_set_n (MyPaintMapping * self, int input, int n);
 int mypaint_mapping_get_n (MyPaintMapping * self, int input);
 void mypaint_mapping_set_point (MyPaintMapping * self, int input, int index, float x, float y);

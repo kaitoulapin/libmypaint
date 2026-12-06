@@ -52,7 +52,6 @@ introspection_sources = \
 	mypaint-rectangle.c				\
 	operationqueue.c				\
 	fifo.c							\
-	mypaint-mapping.c				\
 	mypaint.c						\
 	mypaint-surface.c				\
 	helpers.c						\
@@ -114,7 +113,6 @@ LIBMYPAINT_SOURCES = \
 	config.h						\
 	fifo.c							\
 	helpers.c						\
-	mypaint-mapping.c				\
 	mypaint.c						\
 	mypaint.h						\
 	mypaint-brush.c					\

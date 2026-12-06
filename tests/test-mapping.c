@@ -96,6 +96,36 @@ test_sparse(void *user_data)
     return passed;
 }
 
+static int
+test_wide_mapping(void *user_data)
+{
+    MyPaintMapping *mapping = mypaint_mapping_new(70);
+    mypaint_mapping_set_base_value(mapping, 1.0f);
+    mypaint_mapping_set_n(mapping, 0, 2);
+    mypaint_mapping_set_point(mapping, 0, 0, 0.0f, 1e20f);
+    mypaint_mapping_set_point(mapping, 0, 1, 1.0f, 1e20f);
+    mypaint_mapping_set_n(mapping, 64, 2);
+    mypaint_mapping_set_point(mapping, 64, 0, 0.0f, -1e20f);
+    mypaint_mapping_set_point(mapping, 64, 1, 1.0f, -1e20f);
+    mypaint_mapping_set_n(mapping, 69, 2);
+    mypaint_mapping_set_point(mapping, 69, 0, 0.0f, 0.0f);
+    mypaint_mapping_set_point(mapping, 69, 1, 1.0f, 4.0f);
+
+    float input[70];
+    input[0] = 0.125f;
+    input[64] = 0.5f;
+    input[69] = 0.25f;
+    int passed = expect_value("ordered accumulation across the mask boundary", 1.0f,
+                              mypaint_mapping_calculate(mapping, input));
+    mypaint_mapping_set_n(mapping, 0, 0);
+    mypaint_mapping_set_n(mapping, 64, 0);
+    passed &= expect_value("only a high input is active", 2.0f, mypaint_mapping_calculate(mapping, input));
+    mypaint_mapping_set_n(mapping, 69, 0);
+    passed &= expect_value("no active inputs", 1.0f, mypaint_mapping_calculate(mapping, NULL));
+    mypaint_mapping_free(mapping);
+    return passed;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -103,6 +133,7 @@ main(int argc, char **argv)
         {"/mapping/constant", test_constant, NULL},
         {"/mapping/segments", test_segments, NULL},
         {"/mapping/sparse", test_sparse, NULL},
+        {"/mapping/wide", test_wide_mapping, NULL},
     };
     return test_cases_run(argc, argv, cases, TEST_CASES_NUMBER(cases), 0);
 }

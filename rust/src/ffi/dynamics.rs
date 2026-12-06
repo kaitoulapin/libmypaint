@@ -4,7 +4,7 @@
 //! Private exchange of brush events and state with the C rendering loop.
 
 use super::geometry::Libm;
-use super::mapping::{MyPaintMapping, mypaint_mapping_calculate_many};
+use super::mapping::{self, BrushSettings};
 use crate::brush::dab::{BUCKET_WORDS, DabState};
 use crate::brush::dynamics::{self, CursorEvent, Dynamics};
 use crate::brush::geometry::Point;
@@ -53,6 +53,7 @@ impl dynamics::Math for Libm {
 pub struct BrushState {
     pub(super) dynamics: Dynamics,
     pub(super) dab: DabState,
+    pub(super) mappings: BrushSettings,
     pub(super) buckets: *mut f32,
     pub(super) bucket_words: usize,
 }
@@ -111,6 +112,7 @@ pub extern "C" fn mypaint_dynamics_new(
         owner.write(BrushState {
             dynamics: Dynamics::new::<Libm>(),
             dab: DabState::new(),
+            mappings: BrushSettings::empty(),
             buckets,
             bucket_words,
         });
@@ -146,8 +148,85 @@ pub unsafe extern "C" fn mypaint_dynamics_base_changed(
     value: f32,
 ) {
     let owner = unsafe { &mut *owner };
-    owner.dynamics.base_changed::<Libm>(setting, value);
-    owner.dab.base_changed(setting, value);
+    if let Some(base) = owner.mappings.bases.get_mut(setting) {
+        *base = value;
+        owner.dynamics.base_changed::<Libm>(setting, value);
+        owner.dab.base_changed(setting, value);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_brush_mapping_base(
+    owner: *const BrushState,
+    setting: usize,
+) -> f32 {
+    unsafe { &(*owner).mappings }
+        .bases
+        .get(setting)
+        .copied()
+        .unwrap_or(0.0)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_brush_mapping_set_n(
+    owner: *mut BrushState,
+    setting: usize,
+    input: usize,
+    len: c_int,
+) {
+    unsafe { &mut (*owner).mappings }.set_len(setting, input, len as usize, mapping::new_curves);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_brush_mapping_get_n(
+    owner: *const BrushState,
+    setting: usize,
+    input: usize,
+) -> c_int {
+    unsafe { &(*owner).mappings }
+        .curve(setting, input)
+        .map_or(0, |curve| curve.len() as c_int)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_brush_mapping_input_count(
+    owner: *const BrushState,
+    setting: usize,
+) -> c_int {
+    unsafe { &(*owner).mappings }.input_count(setting) as c_int
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_brush_mapping_set_point(
+    owner: *mut BrushState,
+    setting: usize,
+    input: usize,
+    index: usize,
+    x: f32,
+    y: f32,
+) {
+    mapping::set_brush_point(
+        unsafe { &mut (*owner).mappings },
+        setting,
+        input,
+        index,
+        (x, y),
+    );
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_brush_mapping_get_point(
+    owner: *const BrushState,
+    setting: usize,
+    input: usize,
+    index: usize,
+    x: *mut f32,
+    y: *mut f32,
+) {
+    let point = unsafe { &(*owner).mappings }
+        .curve(setting, input)
+        .and_then(|curve| curve.point(index));
+    unsafe { mapping::write_point(point, x, y) };
 }
 
 #[unsafe(no_mangle)]
@@ -165,7 +244,6 @@ pub unsafe extern "C" fn mypaint_dynamics_move_cursor(
 
 #[repr(C)]
 pub struct StepContext {
-    mappings: *const *const MyPaintMapping,
     random: f64,
     zoom: f32,
     rotation: f32,
@@ -211,29 +289,21 @@ pub unsafe extern "C" fn mypaint_dynamics_print_inputs(
     print_inputs(unsafe { &*inputs }, rotation, dab_angle);
 }
 
-// The C brush owns the mappings. They remain initialized and unchanged until
-// the step returns, after which rendering can invoke user callbacks.
 #[inline]
-unsafe fn apply_step(owner: &mut Dynamics, step: &StrokeStep, context: &StepContext) {
+fn apply_step(owner: &mut BrushState, step: &StrokeStep, context: &StepContext) {
     if step.seconds < 0.0 {
         unsafe { printf(c"Time is running backwards!\n".as_ptr()) };
     }
-    owner.apply_step::<Libm>(
+    let mappings = &owner.mappings;
+    owner.dynamics.apply_step::<Libm>(
         step,
         context.zoom,
         context.rotation,
         context.random,
-        |inputs, values| unsafe {
-            mypaint_mapping_calculate_many(
-                context.mappings,
-                values.as_mut_ptr().cast(),
-                setting::COUNT,
-                inputs.as_ptr(),
-            );
-            [setting::OFFSET_BY_SPEED_SLOWNESS, setting::DIRECTION_FILTER].map(|index| {
-                let mapping = *context.mappings.add(index);
-                (*mapping).inputs_used == 0
-            })
+        |inputs, values| {
+            mappings.evaluate(inputs, values);
+            [setting::OFFSET_BY_SPEED_SLOWNESS, setting::DIRECTION_FILTER]
+                .map(|index| mappings.is_constant(index))
         },
         |inputs, rotation, dab_angle| {
             if context.print_inputs != 0 {
@@ -253,11 +323,13 @@ pub unsafe extern "C" fn mypaint_dynamics_advance(
     partial_dabs: *mut f32,
     context: *const StepContext,
 ) -> AdvanceResult {
-    let owner = unsafe { &mut (*owner).dynamics };
-    let (draw, step) = owner.next_step::<Libm>(unsafe { &*event }, seconds_left, unsafe {
-        &mut *partial_dabs
-    });
-    unsafe { apply_step(owner, &step, &*context) };
+    let owner = unsafe { &mut *owner };
+    let (draw, step) = owner
+        .dynamics
+        .next_step::<Libm>(unsafe { &*event }, seconds_left, unsafe {
+            &mut *partial_dabs
+        });
+    apply_step(owner, &step, unsafe { &*context });
     AdvanceResult {
         seconds: step.seconds,
         pressure_delta: step.input_delta.pressure,
@@ -271,7 +343,7 @@ pub unsafe extern "C" fn mypaint_dynamics_update(
     step: *const StrokeStep,
     context: *const StepContext,
 ) {
-    unsafe { apply_step(&mut (*owner).dynamics, &*step, &*context) };
+    unsafe { apply_step(&mut *owner, &*step, &*context) };
 }
 
 #[unsafe(no_mangle)]

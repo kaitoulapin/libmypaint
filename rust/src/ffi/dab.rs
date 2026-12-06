@@ -4,7 +4,7 @@
 //! Connect dab preparation and sampling to the public C surface callbacks.
 
 use super::smudge::power;
-use super::{dynamics::BrushState, geometry::Libm, mapping::MyPaintMapping};
+use super::{dynamics::BrushState, geometry::Libm};
 use crate::brush::dab::{self, BUCKET_WORDS, BucketSlot, DabState, DrawArguments};
 use crate::brush::geometry::{self, Math, Point};
 use crate::brush::indices::{setting, state};
@@ -87,7 +87,6 @@ impl dab::Math for Libm {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mypaint_draw_brush_dab(
     owner: *mut BrushState,
-    mappings: *const *const MyPaintMapping,
     rng: *mut BrushRng,
     surface: *mut c_void,
     get_color: GetColor,
@@ -95,13 +94,13 @@ pub unsafe extern "C" fn mypaint_draw_brush_dab(
     linear: c_int,
 ) -> c_int {
     let (pending, request) = {
-        let (dynamics, dab, buckets) = unsafe { &mut *owner }.dab_parts();
-        let is_constant = |index| unsafe { (**mappings.add(index)).inputs_used == 0 };
-        let paint_is_constant =
-            dynamics.settings[setting::PAINT_MODE] > 0.0 || is_constant(setting::PAINT_MODE);
+        let owner = unsafe { &mut *owner };
+        let paint_is_constant = owner.mappings.is_constant(setting::PAINT_MODE);
+        let smudge_is_constant = owner.mappings.is_constant(setting::SMUDGE);
+        let (dynamics, dab, buckets) = owner.dab_parts();
         let pending = dab.prepare::<Libm>(dynamics, unsafe { &mut *rng }, paint_is_constant);
         let request = if dynamics.settings[setting::SMUDGE_LENGTH] < 1.0
-            && (dynamics.settings[setting::SMUDGE] != 0.0 || !is_constant(setting::SMUDGE))
+            && (dynamics.settings[setting::SMUDGE] != 0.0 || !smudge_is_constant)
         {
             dab.pickup::<Libm>(dynamics, buckets, &pending)
         } else {
