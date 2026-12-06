@@ -321,9 +321,8 @@ process_op(uint16_t *rgba_p, uint16_t *mask,
                                       op->colorize*op->opaque*(1<<15));
     }
     if (op->posterize) {
-      draw_dab_pixels_BlendMode_Posterize(mask, rgba_p,
-                                      op->posterize*op->opaque*(1<<15),
-                                      op->posterize_num);
+      mypaint_blend_posterize(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
+                              op->posterize*op->opaque*(1<<15), op->posterize_num);
     }
 }
 

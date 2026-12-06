@@ -41,6 +41,13 @@ draw_dab_pixels_BlendMode_Posterize (uint16_t *mask,
                                  uint16_t posterize,
                                  uint16_t posterize_num);
 
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+void mypaint_blend_posterize(const uint16_t *mask, size_t mask_length,
+                             uint16_t *rgba, size_t pixels, uint16_t opacity,
+                             uint16_t posterize_num);
+
 void draw_dab_pixels_BlendMode_Normal_and_Eraser (uint16_t * mask,
                                                   uint16_t * rgba,
                                                   uint16_t color_r,

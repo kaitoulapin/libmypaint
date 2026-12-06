@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
 use crate::surface::blend;
-use core::{mem, slice};
+use core::{mem, num::NonZeroU16, slice};
 
 #[repr(C)]
 pub struct MyPaintBlendColor {
@@ -202,5 +202,95 @@ unsafe fn erase_terminated_mask(mask: *const u16, rgba: *mut u16, opacity: u16) 
         blend_terminated_mask(mask, rgba, |pixel, coverage| {
             blend::erase_pixel(pixel, coverage, opacity);
         });
+    }
+}
+
+/// # Safety
+/// The buffers must satisfy [`blend_terminated_mask`]'s requirements.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn draw_dab_pixels_BlendMode_LockAlpha(
+    mask: *const u16,
+    rgba: *mut u16,
+    r: u16,
+    g: u16,
+    b: u16,
+    opacity: u16,
+) {
+    unsafe {
+        blend_terminated_mask(mask, rgba, |pixel, coverage| {
+            blend::lock_alpha_pixel(pixel, coverage, [r, g, b], opacity);
+        });
+    }
+}
+
+/// # Safety
+/// The buffers must satisfy [`blend_terminated_mask`]'s requirements.
+#[cfg_attr(
+    all(target_arch = "x86_64", target_feature = "sse2"),
+    target_feature(enable = "sse2")
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn draw_dab_pixels_BlendMode_Color(
+    mask: *const u16,
+    rgba: *mut u16,
+    r: u16,
+    g: u16,
+    b: u16,
+    opacity: u16,
+) {
+    let dab = blend::Colorize::new([r, g, b], opacity);
+    unsafe {
+        blend_terminated_mask(mask, rgba, |pixel, coverage| {
+            dab.apply(pixel, coverage);
+        });
+    }
+}
+
+/// # Safety
+/// The buffers must satisfy [`blend_bounded_mask`]'s requirements. The tile
+/// dispatcher clamps the number of levels to 1..=128.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_blend_posterize(
+    mask: *const u16,
+    mask_length: usize,
+    rgba: *mut u16,
+    pixels: usize,
+    opacity: u16,
+    levels: u16,
+) {
+    let Some(levels) = NonZeroU16::new(levels) else {
+        return;
+    };
+    let dab = blend::Posterize::new(levels, opacity);
+    unsafe {
+        blend_bounded_mask(mask, mask_length, rgba, pixels, |pixel, coverage| {
+            dab.apply::<true>(pixel, coverage);
+        });
+    }
+}
+
+/// # Safety
+/// The buffers must satisfy [`blend_terminated_mask`]'s requirements.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn draw_dab_pixels_BlendMode_Posterize(
+    mask: *const u16,
+    rgba: *mut u16,
+    opacity: u16,
+    levels: u16,
+) {
+    let Some(levels) = NonZeroU16::new(levels) else {
+        return;
+    };
+    let dab = blend::Posterize::new(levels, opacity);
+    unsafe {
+        if levels.get() <= 128 {
+            blend_terminated_mask(mask, rgba, |pixel, coverage| {
+                dab.apply::<true>(pixel, coverage)
+            });
+        } else {
+            blend_terminated_mask(mask, rgba, |pixel, coverage| {
+                dab.apply::<false>(pixel, coverage)
+            });
+        }
     }
 }
