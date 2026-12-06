@@ -9,6 +9,7 @@ mod mapping;
 mod pigment;
 mod rng;
 mod sampling;
+mod smudge;
 
 #[cfg(not(test))]
 unsafe extern "C" {

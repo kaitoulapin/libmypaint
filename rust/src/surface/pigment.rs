@@ -30,6 +30,10 @@ pub(crate) const BANDS: usize = 10;
 const PACKED_BANDS: usize = 12;
 const EPSILON: f64 = 0.001;
 const OFFSET: f32 = (1.0 - EPSILON) as f32;
+// The lower adjacent reciprocal preserves the original division's binary32
+// result across the entire unclipped range. The nearest reciprocal rounds
+// differently at the midpoint for f32::from_bits(0x3d4d_f7cf).
+const INVERSE_OFFSET: f64 = (1.0 / OFFSET as f64).next_down();
 const ONE: u32 = 1 << 15;
 
 const RED: [f32; PACKED_BANDS] = [
@@ -164,7 +168,7 @@ pub(crate) fn spectral_to_rgb(spectral: &[f32]) -> [f32; 3] {
         }
     }
     let [r, g, b, _] = rgb;
-    [r, g, b].map(|sum| ((f64::from(sum) - EPSILON) / f64::from(OFFSET)).clamp(0.0, 1.0) as f32)
+    [r, g, b].map(|sum| ((f64::from(sum) - EPSILON) * INVERSE_OFFSET).clamp(0.0, 1.0) as f32)
 }
 
 #[inline(always)]

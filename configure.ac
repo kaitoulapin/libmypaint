@@ -187,6 +187,15 @@ AS_IF([test "$enable_lto" = yes], [
     [AC_MSG_FAILURE([C LTO requires a compiler and linker that support -flto (for example, CC='clang -fuse-ld=lld')])])
 ])
 
+## Standard maths functions ##
+## On Windows, they are provided by the C library (msvcrt or ucrt) ##
+if test "x$platform_win32" != "xyes"; then
+  AC_SEARCH_LIBS([floorf], [m], [], AC_MSG_ERROR([no floorf]))
+  AC_SEARCH_LIBS([powf], [m], [], AC_MSG_ERROR([no powf]))
+  AC_SEARCH_LIBS([expf], [m], [], AC_MSG_ERROR([no expf]))
+  AC_SEARCH_LIBS([fabsf], [m], [], AC_MSG_ERROR([no fabsf]))
+fi
+
 # Compile and link with the actual toolchains, without running target code.
 AC_MSG_CHECKING([whether Cargo can build libmypaint-rust for $RUST_TARGET])
 rm -rf conftest-rust
@@ -285,15 +294,6 @@ fi
 
 AC_SUBST(JSON_LIBS)
 AC_SUBST(JSON_CFLAGS)
-
-## Standard maths functions ##
-## On Windows, they are provided by the C library (msvcrt or ucrt) ##
-if test "x$platform_win32" != "xyes"; then
-  AC_SEARCH_LIBS([floorf], [m], [], AC_MSG_ERROR([no floorf]))
-  AC_SEARCH_LIBS([powf], [m], [], AC_MSG_ERROR([no powf]))
-  AC_SEARCH_LIBS([expf], [m], [], AC_MSG_ERROR([no expf]))
-  AC_SEARCH_LIBS([fabsf], [m], [], AC_MSG_ERROR([no fabsf]))
-fi
 
 ## Additional compile flags ##
 

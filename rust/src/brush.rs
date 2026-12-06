@@ -4,3 +4,4 @@
 //! Brush dynamics and setting evaluation.
 
 pub(crate) mod mapping;
+pub(crate) mod smudge;

@@ -920,122 +920,29 @@ void print_inputs(MyPaintBrush *self, float* inputs)
     return &self->smudge_buckets[bucket_index * SMUDGE_BUCKET_SIZE];
   }
 
+  #if defined(__GNUC__) && !defined(_WIN32)
+  __attribute__((visibility("hidden")))
+  #endif
+  gboolean mypaint_update_smudge(
+      float *bucket, MyPaintSurface *surface, MyPaintSurfaceGetColorFunction get_color,
+      float x, float y, float radius,
+      float length, float length_log, float radius_log, const float *transparency,
+      gboolean legacy, float paint);
+
   gboolean
   update_smudge_color(
-      const MyPaintBrush* self, MyPaintSurface* surface, float* const smudge_bucket, const float smudge_length, int px,
-      int py, const float radius, const float legacy_smudge, const float paint_factor)
+      const MyPaintBrush *self, MyPaintSurface *surface, float *bucket, float length,
+      int px, int py, float radius, float legacy, float paint)
   {
-
-      // Value between 0.01 and 1.0 that determines how often the canvas should be resampled
-      float update_factor = MAX(0.01, smudge_length);
-
-
-      // Calling get_color() is almost as expensive as rendering a
-      // dab. Because of this we use the previous value if it is not
-      // expected to hurt quality too much. We call it at most every
-      // second dab.
-      float r, g, b, a;
-      const float smudge_length_log = SETTING(self, SMUDGE_LENGTH_LOG);
-
-      const float recentness = smudge_bucket[PREV_COL_RECENTNESS] * update_factor;
-      smudge_bucket[PREV_COL_RECENTNESS] = recentness;
-
-      const float margin = 0.0000000000000001;
-      if (recentness < MIN(1.0, powf(0.5 * update_factor, smudge_length_log) + margin)) {
-          if (recentness == 0.0) {
-              // first initialization of smudge color (initiate with color sampled from canvas)
-              update_factor = 0.0;
-          }
-          smudge_bucket[PREV_COL_RECENTNESS] = 1.0;
-
-          const float radius_log = SETTING(self, SMUDGE_RADIUS_LOG);
-          const float smudge_radius = CLAMP(radius * expf(radius_log), ACTUAL_RADIUS_MIN, ACTUAL_RADIUS_MAX);
-
-          // Sample colors on the canvas, using a negative value for the paint factor
-          // means that the old sampling method is used, instead of weighted spectral.
-          mypaint_surface_get_color(
-              surface, px, py, smudge_radius, &r, &g, &b, &a, legacy_smudge ? -1.0 : paint_factor);
-
-          // don't draw unless the picked-up alpha is above a certain level
-          // this is sort of like lock_alpha but for smudge
-          // negative values reverse this idea
-          const float smudge_op_lim = SETTING(self, SMUDGE_TRANSPARENCY);
-          if ((smudge_op_lim > 0.0 && a < smudge_op_lim) || (smudge_op_lim < 0.0 && a > -smudge_op_lim)) {
-              return TRUE; // signals the caller to return early
-          }
-          smudge_bucket[PREV_COL_R] = r;
-          smudge_bucket[PREV_COL_G] = g;
-          smudge_bucket[PREV_COL_B] = b;
-          smudge_bucket[PREV_COL_A] = a;
-      } else {
-          r = smudge_bucket[PREV_COL_R];
-          g = smudge_bucket[PREV_COL_G];
-          b = smudge_bucket[PREV_COL_B];
-          a = smudge_bucket[PREV_COL_A];
-      }
-
-      if (legacy_smudge) {
-          const float fac_old = update_factor;
-          const float fac_new = (1.0 - update_factor) * a;
-          smudge_bucket[SMUDGE_R] = fac_old * smudge_bucket[SMUDGE_R] + fac_new * r;
-          smudge_bucket[SMUDGE_G] = fac_old * smudge_bucket[SMUDGE_G] + fac_new * g;
-          smudge_bucket[SMUDGE_B] = fac_old * smudge_bucket[SMUDGE_B] + fac_new * b;
-          smudge_bucket[SMUDGE_A] = CLAMP((fac_old * smudge_bucket[SMUDGE_A] + fac_new), 0.0, 1.0);
-      } else if (a > WGM_EPSILON * 10) {
-          float prev_smudge_color[4] = {smudge_bucket[SMUDGE_R], smudge_bucket[SMUDGE_G], smudge_bucket[SMUDGE_B],
-                                        smudge_bucket[SMUDGE_A]};
-          float sampled_color[4] = {r, g, b, a};
-
-          float* smudge_new = mix_colors(prev_smudge_color, sampled_color, update_factor, paint_factor);
-          smudge_bucket[SMUDGE_R] = smudge_new[SMUDGE_R];
-          smudge_bucket[SMUDGE_G] = smudge_new[SMUDGE_G];
-          smudge_bucket[SMUDGE_B] = smudge_new[SMUDGE_B];
-          smudge_bucket[SMUDGE_A] = smudge_new[SMUDGE_A];
-      } else {
-          // To avoid color noise from spectral mixing with a low alpha,
-          // we'll just decrease the alpha of the existing smudge color.
-          smudge_bucket[SMUDGE_A] = (smudge_bucket[SMUDGE_A] + a) / 2;
-      }
-      return FALSE; // signals the caller to not return early (the default)
+      return mypaint_update_smudge(
+          bucket, surface, mypaint_surface_get_color, px, py, radius,
+          length, SETTING(self, SMUDGE_LENGTH_LOG),
+          SETTING(self, SMUDGE_RADIUS_LOG), &SETTING(self, SMUDGE_TRANSPARENCY),
+          legacy != 0.0f, paint);
   }
 
-  float
-  apply_smudge(
-      const float* const smudge_bucket, const float smudge_value, const gboolean legacy_smudge,
-      const float paint_factor, float* color_r, float* color_g, float* color_b)
-  {
-      float smudge_factor = MIN(1.0, smudge_value);
-
-      // If the smudge color somewhat transparent, then the resulting
-      // dab will do erasing towards that transparency level.
-      // see also ../doc/smudge_math.png
-      const float eraser_target_alpha =
-          CLAMP((1.0 - smudge_factor) + smudge_factor * smudge_bucket[SMUDGE_A], 0.0, 1.0);
-
-      if (eraser_target_alpha > 0) {
-          if (legacy_smudge) {
-              const float col_factor = 1.0 - smudge_factor;
-              *color_r = (smudge_factor * smudge_bucket[SMUDGE_R] + col_factor * *color_r) / eraser_target_alpha;
-              *color_g = (smudge_factor * smudge_bucket[SMUDGE_G] + col_factor * *color_g) / eraser_target_alpha;
-              *color_b = (smudge_factor * smudge_bucket[SMUDGE_B] + col_factor * *color_b) / eraser_target_alpha;
-          } else {
-              float smudge_color[4] = {smudge_bucket[SMUDGE_R], smudge_bucket[SMUDGE_G], smudge_bucket[SMUDGE_B],
-                                       smudge_bucket[SMUDGE_A]};
-              float brush_color[4] = {*color_r, *color_g, *color_b, 1.0};
-              float* color_new = mix_colors(smudge_color, brush_color, smudge_factor, paint_factor);
-              *color_r = color_new[SMUDGE_R];
-              *color_g = color_new[SMUDGE_G];
-              *color_b = color_new[SMUDGE_B];
-          }
-      } else {
-          // we are only erasing; the color does (should) not matter
-          // we set the color to a clear red to see bugs easier.
-          *color_r = 1.0;
-          *color_g = 0.0;
-          *color_b = 0.0;
-      }
-      return eraser_target_alpha;
-  }
+  float apply_smudge(const float *bucket, float amount, gboolean legacy, float paint,
+                     float *r, float *g, float *b);
 
   // Called only from stroke_to(). Calculate everything needed to
   // draw the dab, then let the surface do the actual drawing.

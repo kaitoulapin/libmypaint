@@ -482,49 +482,16 @@ hcy_to_rgb_float (float *h_, float *c_, float *y_) {
 }
 
 
-//function to make it easy to blend two spectral colors via weighted geometric mean
-//a is the current smudge state, b is the get_color or brush color
-float * mix_colors(float *a, float *b, float fac, float paint_mode)
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+void mypaint_mix_colors_into(const float *a, const float *b, float fac, float paint_mode, float *result);
+
+float *mix_colors(float *a, float *b, float fac, float paint_mode)
 {
-  static float result[4] = {0};  
-  
-  float opa_a = fac;
-  float opa_b = 1.0-opa_a;
-  result[3] = CLAMP(opa_a * a[3] + opa_b * b[3], 0.0f, 1.0f);
-  // Guard against NaN from division by zero
-  float sfac_a = a[3] == 0 ? 0.0 : opa_a * a[3] / (a[3] + b[3] * opa_b);
-  float sfac_b = 1 - sfac_a;
-
-  if (paint_mode > 0.0) { 
-    float spec_a[10] = {0};
-    float spec_b[10] = {0};
-
-    rgb_to_spectral(a[0], a[1], a[2], spec_a);
-    rgb_to_spectral(b[0], b[1], b[2], spec_b);
-    
-    //blend spectral primaries subtractive WGM
-    float spectralmix[10] = {0};
-    for (int i=0; i < 10; i++) {
-      // 'mix_colors' is called infrequently enough that we
-      // can afford to not use the faster approximations here.
-      spectralmix[i] = powf(spec_a[i], sfac_a) * powf(spec_b[i], sfac_b);
-    }
-    
-    //convert to RGB
-    float rgb_result[3] = {0};
-    spectral_to_rgb(spectralmix, rgb_result);
-
-    for (int i=0; i < 3; i++) {
-      result[i] = rgb_result[i];
-    }
-  }
-  
-  if (paint_mode < 1.0) {
-    for (int i=0; i<3; i++) {
-      result[i] = result[i] * paint_mode + (1-paint_mode) * (a[i] * opa_a + b[i] * opa_b);
-    }
-  }
-
+  // Keep the lifetime and aliasing behavior of the historical ABI.
+  static float result[4];
+  mypaint_mix_colors_into(a, b, fac, paint_mode, result);
   return result;
 }
 
