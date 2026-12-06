@@ -23,6 +23,10 @@ rule("mypaint.rust")
             table.join2(args, "--features", "legacy-rng")
         end
         table.join2(args, "--", "-Crelocation-model=pic", "--emit=obj")
+        if profile == "release" then
+            -- Match the entry and loop alignment of the Autotools release build.
+            table.join2(args, "-Cllvm-args=--align-all-functions=6", "-Cllvm-args=--align-loops=32")
+        end
         batchcmds:show_progress(opt.progress, "compiling libmypaint-rust for %s", triple)
         batchcmds:mkdir(path.directory(obj))
         batchcmds:rm(scratch)

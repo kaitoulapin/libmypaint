@@ -159,7 +159,8 @@ rust-ffi.$(OBJEXT): $(rust_sources) Makefile
 	$(AM_V_GEN)RUSTC="$(RUSTC)" RUSTFLAGS="$(RUSTFLAGS)" CARGO_BUILD_BUILD_DIR=cargo-build \
 		"$(CARGO)" rustc --locked --offline \
 		--manifest-path "$(srcdir)/rust/Cargo.toml" --target-dir cargo-build \
-		--target "$(RUST_TARGET)" --profile "$(RUST_PROFILE)" --lib $(RNG_CARGO_FLAGS) -- -Crelocation-model=pic --emit=obj
+		--target "$(RUST_TARGET)" --profile "$(RUST_PROFILE)" --lib $(RNG_CARGO_FLAGS) \
+		-- -Crelocation-model=pic $(RUST_ALIGNMENT_FLAGS) --emit=obj
 	$(AM_V_at)obj=$$(find cargo-build -type f -name 'libmypaint_rust-*.o'); \
 		test -f "$$obj" || { echo 'Expected one libmypaint-rust object from Cargo' >&2; exit 1; }; \
 		mv "$$obj" $@

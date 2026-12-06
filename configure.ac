@@ -169,10 +169,17 @@ else
   LINKFLAGS='-O3 $LINKFLAGS'
 fi
 
-AS_IF([test "x$enable_debug" = xyes],
-  [RUST_PROFILE=dev],
-  [RUST_PROFILE=release])
+AS_IF([test "x$enable_debug" = xyes], [
+  RUST_PROFILE=dev
+  RUST_ALIGNMENT_FLAGS=
+], [
+  RUST_PROFILE=release
+  # Keep short Rust entry points and hot loops aligned independently
+  # of link order. Both are sensitive to instruction-fetch boundaries.
+  RUST_ALIGNMENT_FLAGS="-Cllvm-args=--align-all-functions=6 -Cllvm-args=--align-loops=32"
+])
 AC_SUBST([RUST_PROFILE])
+AC_SUBST([RUST_ALIGNMENT_FLAGS])
 
 AC_ARG_ENABLE([lto],
   [AS_HELP_STRING([--enable-lto], [enable full link-time optimization for C])],
@@ -202,7 +209,7 @@ rm -rf conftest-rust
 AS_IF([RUSTC="$RUSTC" CARGO_BUILD_BUILD_DIR=conftest-rust \
        "$CARGO" rustc --manifest-path "$srcdir/rust/Cargo.toml" --locked --offline \
        --target-dir conftest-rust --target "$RUST_TARGET" --profile "$RUST_PROFILE" --lib $RNG_CARGO_FLAGS \
-       -- -Crelocation-model=pic --emit=obj >&AS_MESSAGE_LOG_FD 2>&1], [], [
+       -- -Crelocation-model=pic $RUST_ALIGNMENT_FLAGS --emit=obj >&AS_MESSAGE_LOG_FD 2>&1], [], [
   AC_MSG_FAILURE([libmypaint-rust requires Rust 1.100.1 or later with Cargo and the target libraries for $RUST_TARGET])
 ])
 rust_object=`find conftest-rust -type f -name 'libmypaint_rust-*.o'`
