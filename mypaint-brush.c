@@ -66,6 +66,15 @@ enum {
   SMUDGE_BUCKET_SIZE
 };
 
+typedef struct {
+    float red, green, blue;
+} DabColor;
+
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+DabColor mypaint_brush_base_color(float hue, float saturation, float value);
+
 /* The Brush class stores two things:
    b) settings: constant during a stroke (eg. size, spacing, dynamics, color selected by the user)
    a) states: modified during a stroke (eg. speed, smudge colors, time/distance to next dab, position filter states)
@@ -123,6 +132,8 @@ struct MyPaintBrush {
     float speed_mapping_gamma[2];
     float speed_mapping_m[2];
     float speed_mapping_q[2];
+    DabColor base_color;
+    gboolean base_color_dirty;
 
     gboolean reset_requested;
     json_object *brush_json;
@@ -218,6 +229,7 @@ mypaint_brush_new_with_buckets(int num_smudge_buckets)
     for (int i = 0; i < MYPAINT_BRUSH_SETTINGS_COUNT; i++) {
       self->settings[i] = mypaint_mapping_new(MYPAINT_BRUSH_INPUTS_COUNT);
     }
+    self->base_color_dirty = TRUE;
     self->rng = rng_double_new(1000);
     self->random_input = 0;
     self->print_inputs = FALSE;
@@ -332,6 +344,11 @@ mypaint_brush_set_base_value(MyPaintBrush *self, MyPaintBrushSetting id, float v
 {
     assert (id < MYPAINT_BRUSH_SETTINGS_COUNT);
     mypaint_mapping_set_base_value(self->settings[id], value);
+    if (id == MYPAINT_BRUSH_SETTING_COLOR_H ||
+        id == MYPAINT_BRUSH_SETTING_COLOR_S ||
+        id == MYPAINT_BRUSH_SETTING_COLOR_V) {
+        self->base_color_dirty = TRUE;
+    }
 
     settings_base_values_have_changed (self);
 }
@@ -944,6 +961,14 @@ void print_inputs(MyPaintBrush *self, float* inputs)
   float apply_smudge(const float *bucket, float amount, gboolean legacy, float paint,
                      float *r, float *g, float *b);
 
+  #if defined(__GNUC__) && !defined(_WIN32)
+  __attribute__((visibility("hidden")))
+  #endif
+  void mypaint_apply_color_dynamics(float *r, float *g, float *b, gboolean linear,
+                                    gboolean use_hsv, gboolean use_hsl, float hue,
+                                    float hsv_saturation, float value, float lightness,
+                                    float hsl_saturation);
+
   // Called only from stroke_to(). Calculate everything needed to
   // draw the dab, then let the surface do the actual drawing.
   //
@@ -1022,12 +1047,13 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
     const gboolean paint_setting_constant = mypaint_mapping_is_constant(self->settings[MYPAINT_BRUSH_SETTING_PAINT_MODE]);
     const gboolean legacy_smudge = paint_factor <= 0.0 && paint_setting_constant;
 
-    //convert to RGB here instead of later
-    // color part
-    float color_h = BASEVAL(self, COLOR_H);
-    float color_s = BASEVAL(self, COLOR_S);
-    float color_v = BASEVAL(self, COLOR_V);
-    hsv_to_rgb_float (&color_h, &color_s, &color_v);
+    // The initial color uses base settings, which stay fixed across most dabs.
+    if (self->base_color_dirty) {
+        self->base_color = mypaint_brush_base_color(
+            BASEVAL(self, COLOR_H), BASEVAL(self, COLOR_S), BASEVAL(self, COLOR_V));
+        self->base_color_dirty = FALSE;
+    }
+    DabColor color = self->base_color;
 
     // update smudge color
     const float smudge_length = SETTING(self, SMUDGE_LENGTH);
@@ -1047,7 +1073,7 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
     if (smudge_value > 0.0) {
       float* const bucket = fetch_smudge_bucket(self);
       eraser_target_alpha =
-          apply_smudge(bucket, smudge_value, legacy_smudge, paint_factor, &color_h, &color_s, &color_v);
+          apply_smudge(bucket, smudge_value, legacy_smudge, paint_factor, &color.red, &color.green, &color.blue);
     }
 
     // eraser
@@ -1055,48 +1081,16 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
       eraser_target_alpha *= (1.0-SETTING(self, ERASER));
     }
 
-    /*
-      If the colors are stored as linear sRGB, they need to be transformed to
-      the form compatible with the hsv/hsl conversion functions, and then
-      transformed back after the adjustments.
-    */
-    gboolean using_hsv_dynamics =
-        SETTING(self, CHANGE_COLOR_H) || SETTING(self, CHANGE_COLOR_HSV_S) || SETTING(self, CHANGE_COLOR_V);
-    gboolean using_hsl_dynamics = SETTING(self, CHANGE_COLOR_L) || SETTING(self, CHANGE_COLOR_HSL_S);
-    gboolean using_color_dynamics = using_hsv_dynamics || using_hsl_dynamics;
-
-    // delinearize
-    if (linear && using_color_dynamics) {
-      color_h = powf(color_h, 1 / 2.2);
-      color_s = powf(color_s, 1 / 2.2);
-      color_v = powf(color_v, 1 / 2.2);
-    }
-
-    // HSV color change
-    if (using_hsv_dynamics) {
-        rgb_to_hsv_float(&color_h, &color_s, &color_v);
-        color_h += SETTING(self, CHANGE_COLOR_H);
-        color_s += color_s * color_v * SETTING(self, CHANGE_COLOR_HSV_S);
-        color_v += SETTING(self, CHANGE_COLOR_V);
-        hsv_to_rgb_float(&color_h, &color_s, &color_v);
-    }
-
-    // HSL color change
-    if (using_hsl_dynamics) {
-      // (calculating way too much here, can be optimized if necessary)
-      // this function will CLAMP the inputs
-      rgb_to_hsl_float (&color_h, &color_s, &color_v);
-      color_v += SETTING(self, CHANGE_COLOR_L);
-      color_s += color_s * MIN(fabsf(1.0f - color_v), fabsf(color_v)) * 2.0f
-        * SETTING(self, CHANGE_COLOR_HSL_S);
-      hsl_to_rgb_float (&color_h, &color_s, &color_v);
-    }
-
-    // linearize
-    if (linear && using_color_dynamics) {
-      color_h = powf(color_h, 2.2);
-      color_s = powf(color_s, 2.2);
-      color_v = powf(color_v, 2.2);
+    const float hue = SETTING(self, CHANGE_COLOR_H);
+    const float hsv_saturation = SETTING(self, CHANGE_COLOR_HSV_S);
+    const float value = SETTING(self, CHANGE_COLOR_V);
+    const float lightness = SETTING(self, CHANGE_COLOR_L);
+    const float hsl_saturation = SETTING(self, CHANGE_COLOR_HSL_S);
+    const gboolean use_hsv = hue || hsv_saturation || value;
+    const gboolean use_hsl = lightness || hsl_saturation;
+    if (use_hsv || use_hsl) {
+      mypaint_apply_color_dynamics(&color.red, &color.green, &color.blue, linear, use_hsv, use_hsl,
+                                   hue, hsv_saturation, value, lightness, hsl_saturation);
     }
 
     float hardness = CLAMP(SETTING(self, HARDNESS), 0.0f, 1.0f);
@@ -1155,7 +1149,7 @@ gboolean prepare_and_draw_dab (MyPaintBrush *self, MyPaintSurface * surface, gbo
     const float posterize_num = SETTING(self, POSTERIZE_NUM);
 
     return mypaint_surface_draw_dab (
-        surface, x, y, radius, color_h, color_s, color_v, opaque, hardness, softness, eraser_target_alpha,
+        surface, x, y, radius, color.red, color.green, color.blue, opaque, hardness, softness, eraser_target_alpha,
         dab_ratio, dab_angle, lock_alpha, colorize, posterize, posterize_num, paint_factor);
   }
 

@@ -4,6 +4,7 @@
 //! C entry points and translations between C data layouts and Rust types.
 
 mod blend;
+mod color;
 mod dab_mask;
 mod mapping;
 mod pigment;
