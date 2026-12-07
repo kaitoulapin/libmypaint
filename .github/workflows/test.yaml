@@ -28,6 +28,7 @@ jobs:
                 sudo apt-get update
                 sudo apt-get install -y \
                     intltool \
+                    libglib2.0-dev \
                     ${{ matrix.extraDeps }}
             - name: "Build"
               run: |
