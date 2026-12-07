@@ -7,7 +7,10 @@ pub(crate) mod color;
 pub(crate) mod dab;
 pub(crate) mod dynamics;
 pub(crate) mod geometry;
-pub(crate) mod indices;
+#[allow(dead_code)]
+pub(crate) mod indices {
+    include!(concat!(env!("OUT_DIR"), "/brush_indices.rs"));
+}
 pub(crate) mod mapping;
 pub(crate) mod motion;
 pub(crate) mod preset;

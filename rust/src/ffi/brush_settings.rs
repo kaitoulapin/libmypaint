@@ -11,7 +11,9 @@ use core::{
 
 use crate::brush::indices::{input, setting};
 
-mod data;
+mod data {
+    include!(concat!(env!("OUT_DIR"), "/brush_metadata.rs"));
+}
 
 unsafe extern "C" {
     fn strcmp(left: *const c_char, right: *const c_char) -> c_int;

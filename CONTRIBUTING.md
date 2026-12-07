@@ -15,13 +15,10 @@ By participating in this project you agree to abide by its terms.
 
 ## libMyPaint specifics
 
-After editing `brushsettings.json`, regenerate the Rust indices and C ABI
-metadata tables from the repository root.
-
-```sh
-python3 generate.py --rust-indices > rust/src/brush/indices.rs
-python3 generate.py --rust-metadata > rust/src/ffi/brush_settings/data.rs
-```
+Edit `brushsettings.json` to change the brush settings schema. Cargo regenerates
+the Rust indices and metadata tables when this file changes. Keep existing input,
+setting, and state entries in order to preserve the C enum values and saved brush
+state indices.
 
 
 

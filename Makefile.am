@@ -131,9 +131,8 @@ endif
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_SOURCES = $(libmypaint_public_HEADERS) $(LIBMYPAINT_SOURCES)
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LIBADD = rust-ffi.lo
 
-rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.rs \
+rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/build.rs rust/src/lib.rs \
 	rust/src/brush.rs rust/src/brush/color.rs rust/src/brush/dab.rs rust/src/brush/dynamics.rs rust/src/brush/geometry.rs \
-	rust/src/brush/indices.rs \
 	rust/src/brush/mapping.rs rust/src/brush/motion.rs rust/src/brush/preset.rs rust/src/brush/preset/json.rs rust/src/brush/smudge.rs rust/src/brush/spacing.rs \
 	rust/src/brush/stroke.rs \
 	rust/src/surface.rs rust/src/surface/blend.rs rust/src/surface/composite.rs rust/src/surface/dab_mask.rs rust/src/surface/fixed.rs \
@@ -141,7 +140,7 @@ rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.
 	rust/src/surface/queue.rs rust/src/surface/rectangle.rs rust/src/surface/sampling.rs rust/src/surface/submission.rs rust/src/surface/symmetry.rs rust/src/surface/transaction.rs \
 	rust/src/rng.rs rust/src/rng/knuth.rs rust/src/rng/xoshiro256_plus.rs \
 	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/brush.rs \
-	rust/src/ffi/brush_settings.rs rust/src/ffi/brush_settings/data.rs rust/src/ffi/color.rs \
+	rust/src/ffi/brush_settings.rs rust/src/ffi/color.rs \
 	rust/src/ffi/composite.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/fixed_surface.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
 	rust/src/ffi/parallel.rs rust/src/ffi/parallel/rayon_pool.rs \
@@ -160,7 +159,7 @@ endif
 
 # Cargo's staticlib link output enables cross-crate LTO. Both C libraries
 # consume the resulting PIC object directly.
-rust-ffi.$(OBJEXT): $(rust_sources) Makefile
+rust-ffi.$(OBJEXT): $(rust_sources) brushsettings.json Makefile
 	$(AM_V_at)rm -rf cargo-build
 	$(AM_V_GEN)RUSTC="$(RUSTC)" RUSTFLAGS="$(RUSTFLAGS)" CARGO_BUILD_BUILD_DIR=cargo-build \
 		"$(CARGO)" rustc --locked --offline \

@@ -93,7 +93,8 @@ rule("mypaint.rust")
             batchcmds:add_depvalues(objcopy)
         end
         batchcmds:rm(scratch)
-        batchcmds:add_depfiles("rust-toolchain.toml", manifest, path.join("rust", "Cargo.lock"),
+        batchcmds:add_depfiles("rust-toolchain.toml", "brushsettings.json", manifest,
+                              path.join("rust", "Cargo.lock"), path.join("rust", "build.rs"),
                               table.unpack(os.files(path.join("rust", "src", "**.rs"))))
         batchcmds:add_depvalues(cargo.program, cargo.version, rustc.program, rustc.version,
                                os.getenv("RUSTFLAGS") or "", os.getenv("CARGO_ENCODED_RUSTFLAGS") or "",

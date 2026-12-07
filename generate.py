@@ -333,113 +333,14 @@ def generate_public_settings_code():
     return content
 
 
-def generate_rust_indices():
-    lines = [
-        "// SPDX-License-Identifier: ISC",
-        "// SPDX-FileCopyrightText: 2026 libmypaint contributors",
-        "",
-        "// Generated from brushsettings.json by generate.py --rust-indices.",
-        "#![allow(dead_code)]",
-    ]
-    groups = (
-        ("input", [i.real_id for i in _INPUTS]),
-        ("setting", [i.real_internal_name for i in _SETTINGS]),
-        ("state", _STATES),
-    )
-    for module, names in groups:
-        lines += ["", f"pub(crate) mod {module} {{",
-                  f"    pub(crate) const COUNT: usize = {len(names)};"]
-        lines.extend(f"    pub(crate) const {name.upper()}: usize = {i};"
-                     for i, name in enumerate(names))
-        if module == "setting":
-            lines += ["", "    #[rustfmt::skip]", "    pub(crate) const DEFAULTS: [f32; COUNT] = ["]
-            defaults = [rust_f32(setting.default) for setting in _SETTINGS]
-            for i in range(0, len(defaults), 11):
-                lines.append("        " + ", ".join(defaults[i:i + 11]) + ",")
-            lines.append("    ];")
-        if module != "state":
-            lines += ["", "    pub(crate) fn by_name(name: &[u8]) -> Option<usize> {",
-                      "        match name {"]
-            lines.extend(f"            b{stringify(name)} => Some({name.upper()}),"
-                         for name in names)
-            lines += ["            _ => None,", "        }", "    }"]
-        lines.append("}")
-    return "\n".join(lines)
-
-
-def rust_c_string(value):
-    assert "\0" not in value
-    escapes = {'"': '\\"', '\\': '\\\\', '\n': '\\n', '\r': '\\r', '\t': '\\t'}
-    escaped = []
-    for char in value:
-        if char in escapes:
-            escaped.append(escapes[char])
-        elif char.isprintable():
-            escaped.append(char)
-        else:
-            escaped.append('\\u{%x}' % ord(char))
-    return 'c"' + ''.join(escaped) + '"'
-
-
-def rust_f32(value, positive=True):
-    if value is None:
-        return "f32::MAX" if positive else "f32::MIN"
-    number = str(value)
-    return number if "." in number or "e" in number else number + ".0"
-
-
-def generate_rust_metadata():
-    lines = [
-        "// SPDX-License-Identifier: ISC",
-        "// SPDX-FileCopyrightText: 2007-2012 Martin Renold <martinxyz@gmx.ch>",
-        "// SPDX-FileCopyrightText: 2012-2020 MyPaint Development Team",
-        "// SPDX-FileCopyrightText: 2026 libmypaint contributors",
-        "",
-        "// Generated from brushsettings.json by generate.py --rust-metadata.",
-        "",
-        "use super::{InputInfo, SettingInfo, input, setting};",
-        "",
-        f"pub(super) const SETTING_NAME_LIMIT: usize = {max(len(s.real_internal_name) for s in _SETTINGS) + 1};",
-        f"pub(super) const INPUT_NAME_LIMIT: usize = {max(len(i.real_id) for i in _INPUTS) + 1};",
-        "",
-        "#[rustfmt::skip]",
-        "pub(super) static SETTINGS: [SettingInfo; setting::COUNT] = [",
-    ]
-    for s in _SETTINGS:
-        limits = ", ".join((rust_f32(s.minimum, False), rust_f32(s.default), rust_f32(s.maximum)))
-        lines.extend((
-            f"    SettingInfo::new({rust_c_string(s.real_internal_name)}, {rust_c_string(s.real_displayed_name)},",
-            f"        {str(s.constant).lower()}, [{limits}],",
-            f"        {rust_c_string(s.tooltip[1])}),",
-        ))
-    lines.extend(("];", "", "#[rustfmt::skip]",
-                  "pub(super) static INPUTS: [InputInfo; input::COUNT] = ["))
-    for i in _INPUTS:
-        limits = ", ".join((rust_f32(i.hard_minimum, False), rust_f32(i.soft_minimum, False),
-                            rust_f32(i.normal), rust_f32(i.soft_maximum), rust_f32(i.hard_maximum)))
-        lines.extend((
-            f"    InputInfo::new({rust_c_string(i.real_id)}, {rust_c_string(i.real_displayed_name)},",
-            f"        [{limits}],",
-            f"        {rust_c_string(i.tooltip[1])}),",
-        ))
-    lines.append("];")
-    return "\n".join(lines)
-
-
 if __name__ == '__main__':
     script = sys.argv[0]
     source = os.path.join(os.path.dirname(script), _ORIG_FILE)
     _init_globals_from_json(source)
-    if sys.argv[1:] == ["--rust-indices"]:
-        print(generate_rust_indices())
-        sys.exit(0)
-    if sys.argv[1:] == ["--rust-metadata"]:
-        print(generate_rust_metadata())
-        sys.exit(0)
     try:
         public_header_file, internal_header_file = sys.argv[1:]
     except Exception:
-        msg = "usage: {} (PUBLICdotH INTERNALdotH | --rust-indices | --rust-metadata)".format(script)
+        msg = "usage: {} PUBLICdotH INTERNALdotH".format(script)
         print(msg, file=sys.stderr)
         sys.exit(2)
     phf = public_header_file
