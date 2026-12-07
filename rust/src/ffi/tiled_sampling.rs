@@ -24,11 +24,11 @@ use core::{
 };
 
 #[repr(C)]
-struct TileRequest {
-    x: c_int,
-    y: c_int,
+pub(super) struct TileRequest {
+    pub(super) x: c_int,
+    pub(super) y: c_int,
     readonly: c_int,
-    buffer: *mut u16,
+    pub(super) buffer: *mut u16,
     context: *mut c_void,
     thread_id: c_int,
     mipmap_level: c_int,

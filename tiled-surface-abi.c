@@ -20,16 +20,23 @@
 
 /* Provide offsets from the C headers rather than mirroring the public surface
  * and its subclass layout in Rust. */
+struct SurfaceAlignment {
+    char padding;
+    MyPaintTiledSurface surface;
+};
+
 MYPAINT_INTERNAL
 const struct {
     size_t symmetry, queue, box_count, dirty_count, boxes;
     size_t threadsafe_tile_requests, request_start, request_end;
+    size_t size, align;
     int tile_size, rand_max, openmp;
 } mypaint_tiled_surface_layout = {
     offsetof(MyPaintTiledSurface, symmetry_data), offsetof(MyPaintTiledSurface, operation_queue),
     offsetof(MyPaintTiledSurface, num_bboxes), offsetof(MyPaintTiledSurface, num_bboxes_dirtied),
     offsetof(MyPaintTiledSurface, bboxes), offsetof(MyPaintTiledSurface, threadsafe_tile_requests),
     offsetof(MyPaintTiledSurface, tile_request_start), offsetof(MyPaintTiledSurface, tile_request_end),
+    sizeof(MyPaintTiledSurface), offsetof(struct SurfaceAlignment, surface),
     MYPAINT_TILE_SIZE, RAND_MAX,
 #ifdef _OPENMP
     1

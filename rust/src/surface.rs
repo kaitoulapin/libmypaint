@@ -6,6 +6,7 @@
 pub(crate) mod blend;
 pub(crate) mod composite;
 pub(crate) mod dab_mask;
+pub(crate) mod fixed;
 pub(crate) mod pigment;
 pub(crate) mod queue;
 pub(crate) mod sampling;

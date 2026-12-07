@@ -11,6 +11,7 @@ mod composite;
 mod dab;
 mod dab_mask;
 mod dynamics;
+mod fixed_surface;
 mod geometry;
 mod mapping;
 mod pigment;

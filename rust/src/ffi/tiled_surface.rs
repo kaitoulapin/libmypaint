@@ -42,6 +42,8 @@ pub(super) struct SurfaceLayout {
     pub(super) threadsafe_tile_requests: usize,
     pub(super) request_start: usize,
     pub(super) request_end: usize,
+    pub(super) size: usize,
+    pub(super) align: usize,
     pub(super) tile_size: c_int,
     pub(super) rand_max: c_int,
     pub(super) openmp: c_int,
