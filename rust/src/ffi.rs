@@ -7,6 +7,7 @@
 mod allocator;
 mod blend;
 mod color;
+mod composite;
 mod dab;
 mod dab_mask;
 mod dynamics;

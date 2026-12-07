@@ -6,6 +6,9 @@ rule("mypaint.abi")
         target:set("version", "0.0.0", {soname = true})
         if target:is_plat("mingw") then
             target:set("suffixname", "-0")
+            if target:name() == "mypaint" then
+                target:add("shflags", "-Wl,--exclude-symbols,mypaint_composite_dab")
+            end
         end
         if target:is_plat("linux", "android", "mingw") then
             -- The dependencies linked from archives are private to the shared library.

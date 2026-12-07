@@ -246,9 +246,11 @@ pub unsafe extern "C" fn draw_dab_pixels_BlendMode_Color(
     }
 }
 
+// This private helper was included by Windows DLL auto-export.
 /// # Safety
 /// The buffers must satisfy [`blend_bounded_mask`]'s requirements. The tile
 /// dispatcher clamps the number of levels to 1..=128.
+#[cfg(windows)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mypaint_blend_posterize(
     mask: *const u16,

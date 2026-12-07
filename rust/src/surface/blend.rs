@@ -109,7 +109,7 @@ pub(crate) fn lock_alpha_pixel(pixel: &mut [u16; 4], coverage: u16, color: [u16;
     let [r, g, b, alpha] = *pixel;
     let destination_weight = u32::from(ONE).wrapping_sub(dab_alpha);
     let source_weight = dab_alpha.wrapping_mul(u32::from(alpha)) >> FRAC_BITS;
-    if dab_alpha > u32::from(ONE) || source_weight > dab_alpha {
+    if dab_alpha > u32::from(ONE) {
         blend_rgb(
             pixel,
             color.map(u32::from),
@@ -119,7 +119,8 @@ pub(crate) fn lock_alpha_pixel(pixel: &mut [u16; 4], coverage: u16, color: [u16;
         return;
     }
 
-    // Two channels can share a multiplication when the weights sum to at most 1.0.
+    // With a Q15 dab alpha, source_weight <= 2 * dab_alpha even for a full u16
+    // canvas alpha. The weights sum to at most 65536, so neither 32-bit lane carries.
     let [sr, sg, sb] = color;
     let rg = channel_pair(sr, sg) * u64::from(source_weight)
         + channel_pair(r, g) * u64::from(destination_weight);
@@ -130,6 +131,51 @@ pub(crate) fn lock_alpha_pixel(pixel: &mut [u16; 4], coverage: u16, color: [u16;
         (b >> FRAC_BITS) as u16,
         alpha,
     ];
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[target_feature(enable = "sse2")]
+#[inline]
+pub(super) fn lock_alpha_pixel_sse2(
+    pixel: &mut [u16; 4],
+    coverage: u16,
+    color: [u16; 3],
+    opacity: u16,
+) {
+    use core::arch::x86_64::{
+        _mm_add_epi32, _mm_cvtsi64_si128, _mm_cvtsi128_si64, _mm_extract_epi16, _mm_madd_epi16,
+        _mm_set1_epi16, _mm_set1_epi32, _mm_srli_epi32, _mm_unpacklo_epi16, _mm_xor_si128,
+    };
+
+    let top = (u32::from(coverage) * u32::from(opacity)) >> FRAC_BITS;
+    let source_weight = top.wrapping_mul(u32::from(pixel[3])) >> FRAC_BITS;
+    let destination_weight = u32::from(ONE).wrapping_sub(top);
+    if (source_weight | destination_weight) >= u32::from(ONE) {
+        lock_alpha_pixel(pixel, coverage, color, opacity);
+        return;
+    }
+
+    let pack = |[r, g, b, a]: [u16; 4]| {
+        let [r0, r1] = r.to_le_bytes();
+        let [g0, g1] = g.to_le_bytes();
+        let [b0, b1] = b.to_le_bytes();
+        let [a0, a1] = a.to_le_bytes();
+        _mm_cvtsi64_si128(i64::from_le_bytes([r0, r1, g0, g1, b0, b1, a0, a1]))
+    };
+    let [r, g, b] = color;
+    let source = pack([r, g, b, 0]);
+    let destination = pack(*pixel);
+    let channels = _mm_unpacklo_epi16(source, destination);
+    // Bias unsigned channels into signed lanes for the pairwise products.
+    let channels = _mm_xor_si128(channels, _mm_set1_epi16(i16::MIN));
+    let weights = _mm_set1_epi32((source_weight | (destination_weight << 16)) as i32);
+    let bias = ((source_weight + destination_weight) << FRAC_BITS) as i32;
+    let mixed = _mm_add_epi32(_mm_madd_epi16(channels, weights), _mm_set1_epi32(bias));
+    let channels = _mm_srli_epi32::<{ FRAC_BITS as i32 }>(mixed);
+    let rg = _mm_cvtsi128_si64(channels) as u64;
+    pixel[0] = rg as u16;
+    pixel[1] = (rg >> 32) as u16;
+    pixel[2] = _mm_extract_epi16::<4>(channels) as u16;
 }
 
 #[inline]
@@ -340,11 +386,34 @@ pub(crate) fn apply_mask(
     }
 }
 
+/// Applies a mask produced by the tile renderer, whose skips are whole pixels.
+#[inline]
+pub(super) fn apply_tile_mask(
+    mask: &[u16],
+    pixels: &mut [[u16; 4]],
+    mut blend_pixel: impl FnMut(&mut [u16; 4], u16),
+) {
+    let mut words = mask.iter();
+    let mut pixels = pixels.iter_mut();
+    while let Some(&coverage) = words.next() {
+        if coverage == 0 {
+            let Some(skip @ 4..) = words.next().copied() else {
+                return;
+            };
+            pixels.nth(usize::from(skip) / 4 - 1);
+        } else if let Some(pixel) = pixels.next() {
+            blend_pixel(pixel, coverage);
+        } else {
+            return;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        Colorize, ONE, Posterize, apply_mask, erase_pixel, luminance, normal_and_eraser_pixel,
-        normal_pixel,
+        Colorize, ONE, Posterize, apply_mask, erase_pixel, lock_alpha_pixel, luminance,
+        normal_and_eraser_pixel, normal_pixel,
     };
     use core::num::NonZeroU16;
 
@@ -392,6 +461,13 @@ mod tests {
         let mut pixel = [4000, 6000, 8000, 10000];
         erase_pixel(&mut pixel, 32768, 16384);
         assert_eq!(pixel, [2000, 3000, 4000, 5000]);
+    }
+
+    #[test]
+    fn alpha_lock_keeps_q15_truncation_for_full_u16_canvas_alpha() {
+        let mut pixel = [65535; 4];
+        lock_alpha_pixel(&mut pixel, ONE, [65535, ONE, 1], ONE);
+        assert_eq!(pixel, [65532, 65535, 1, 65535]);
     }
 
     #[test]

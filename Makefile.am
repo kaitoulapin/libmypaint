@@ -96,6 +96,10 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS = \
     -version-info @LIBMYPAINT_ABI_VERSION_INFO@ \
     -no-undefined
 
+if PLATFORM_WIN32
+libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS += -Wl,--exclude-symbols,mypaint_composite_dab
+endif
+
 #    -release @LIBMYPAINT_API_PLATFORM_VERSION@
 
 libmypaint_publicdir = $(includedir)/libmypaint-$(LIBMYPAINT_API_PLATFORM_VERSION)
@@ -134,11 +138,12 @@ rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.
 	rust/src/brush/indices.rs \
 	rust/src/brush/mapping.rs rust/src/brush/motion.rs rust/src/brush/preset.rs rust/src/brush/preset/json.rs rust/src/brush/smudge.rs rust/src/brush/spacing.rs \
 	rust/src/brush/stroke.rs \
-	rust/src/surface.rs rust/src/surface/blend.rs rust/src/surface/dab_mask.rs \
+	rust/src/surface.rs rust/src/surface/blend.rs rust/src/surface/composite.rs rust/src/surface/dab_mask.rs \
 	rust/src/surface/pigment.rs rust/src/surface/pigment/fast_pow.rs \
 	rust/src/surface/sampling.rs \
 	rust/src/rng.rs rust/src/rng/knuth.rs rust/src/rng/xoshiro256_plus.rs \
-	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/color.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
+	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/color.rs \
+	rust/src/ffi/composite.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
 	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs
 

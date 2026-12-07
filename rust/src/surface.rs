@@ -4,6 +4,7 @@
 //! Pixel operations on drawing surfaces.
 
 pub(crate) mod blend;
+pub(crate) mod composite;
 pub(crate) mod dab_mask;
 pub(crate) mod pigment;
 pub(crate) mod sampling;

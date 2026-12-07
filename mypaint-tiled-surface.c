@@ -251,79 +251,21 @@ render_dab_mask(uint16_t *mask, float x, float y, float radius, float hardness,
                                 aspect_ratio, angle);
 }
 
+#if defined(__GNUC__) && !defined(_WIN32)
+__attribute__((visibility("hidden")))
+#endif
+void mypaint_composite_dab(uint16_t *rgba, uint16_t *mask, int tile_size,
+                           const OperationDataDrawDab *op, float x, float y);
+
 // Must be threadsafe
 void
 process_op(uint16_t *rgba_p, uint16_t *mask,
            int tx, int ty, OperationDataDrawDab *op)
 {
-
-    // first, we calculate the mask (opacity for each pixel)
-    const size_t mask_length = render_dab_mask_with_length(mask,
-                    op->x - tx*MYPAINT_TILE_SIZE,
-                    op->y - ty*MYPAINT_TILE_SIZE,
-                    op->radius,
-                    op->hardness,
-                    op->softness,
-                    op->aspect_ratio, op->angle
-                    );
-
-    // A mask containing only its terminator covers no pixels.
-    if (mask_length <= 2) {
-      return;
-    }
-
-    // second, we use the mask to stamp a dab for each activated blend mode
-    if (op->paint < 1.0) {
-      if (op->normal) {
-        if (op->color_a == 1.0) {
-          mypaint_blend_normal(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
-                               op->color_r, op->color_g, op->color_b,
-                               op->normal*op->opaque*(1 - op->paint)*(1<<15));
-        } else {
-          // Erasing and brushes that carry transparency through smudging.
-          const MyPaintBlendColor color = {op->color_r, op->color_g, op->color_b, op->color_a*(1<<15)};
-          mypaint_blend_normal_and_eraser(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
-                                         color, op->normal*op->opaque*(1 - op->paint)*(1<<15));
-        }
-      }
-
-      if (op->lock_alpha && op->color_a != 0) {
-        draw_dab_pixels_BlendMode_LockAlpha(mask, rgba_p,
-                                            op->color_r, op->color_g, op->color_b,
-                                            op->lock_alpha*op->opaque*(1 - op->colorize)*(1 - op->posterize)*(1 - op->paint)*(1<<15));
-      }
-    }
-    
-    if (op->paint > 0.0) {
-      if (op->normal) {
-        if (op->color_a == 1.0) {
-          mypaint_blend_normal_paint(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
-                                     op->color_r, op->color_g, op->color_b,
-                                     op->normal*op->opaque*op->paint*(1<<15));
-        } else {
-          // normal case for brushes that use smudging (eg. watercolor)
-          const MyPaintBlendColor color = {op->color_r, op->color_g, op->color_b, op->color_a*(1<<15)};
-          mypaint_blend_normal_and_eraser_paint(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
-                                                color, op->normal*op->opaque*op->paint*(1<<15));
-        }
-      }
-
-      if (op->lock_alpha && op->color_a != 0) {
-        mypaint_blend_lock_alpha_paint(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
-                                        op->color_r, op->color_g, op->color_b,
-                                        op->lock_alpha*op->opaque*(1 - op->colorize)*(1 - op->posterize)*op->paint*(1<<15));
-      }
-    }
-    
-    if (op->colorize) {
-      draw_dab_pixels_BlendMode_Color(mask, rgba_p,
-                                      op->color_r, op->color_g, op->color_b,
-                                      op->colorize*op->opaque*(1<<15));
-    }
-    if (op->posterize) {
-      mypaint_blend_posterize(mask, mask_length, rgba_p, MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
-                              op->posterize*op->opaque*(1<<15), op->posterize_num);
-    }
+    assert(!(op->hardness <= 0.0f));
+    const float x = op->x - tx * MYPAINT_TILE_SIZE;
+    const float y = op->y - ty * MYPAINT_TILE_SIZE;
+    mypaint_composite_dab(rgba_p, mask, MYPAINT_TILE_SIZE, op, x, y);
 }
 
 // Must be threadsafe
