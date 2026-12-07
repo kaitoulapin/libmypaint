@@ -39,10 +39,16 @@ Use `PKG_CONFIG_PATH` for a custom prefix when enabling optional native integrat
 | `--gegl=y` | Build the separate GEGL adapter and its test. Requires native `gegl-0.4` and `gobject-2.0` development packages from the same installation. Also enables GLib in the core. |
 | `--i18n=y` | Compile the translations in `po/LINGUAS` using the build host's `msgfmt`. Uses the target gettext runtime and installs catalogs under `share/locale`. |
 | `--openmp=y` | Use xrepo's OpenMP recipe to select the compiler flags and runtime. |
+| `--rayon=y` | Use Rayon for parallel drawing and color pickup on backends that permit concurrent tile requests. Mutually exclusive with OpenMP. |
 
 Pass these options to `xmake f`. OpenMP and the standalone gettext runtime on
-non-Linux targets use xrepo recipes and may need an initial download. For cross
-builds, select the target platform, architecture and toolchain. This example
+non-Linux targets use xrepo recipes and may need an initial download.
+Autotools exposes Rayon as `--enable-rayon`. Rayon uses the Rust standard
+library and uses the target's `objcopy` with GNU toolchains to keep Rust
+runtime symbols private. Set `RAYON_NUM_THREADS` to select the worker count,
+subject to `MYPAINT_MAX_THREADS`.
+
+For cross builds, select the target platform, architecture and toolchain. This example
 uses an installed MinGW-w64 toolchain.
 
 ```sh

@@ -41,6 +41,7 @@ pub(super) struct SurfaceLayout {
     pub(super) rand_max: c_int,
     pub(super) openmp: c_int,
     pub(super) default_box_count: c_int,
+    pub(super) max_threads: c_int,
 }
 
 unsafe extern "C" {

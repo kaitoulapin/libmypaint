@@ -83,7 +83,7 @@ pkgconfig_DATA = libmypaint-@LIBMYPAINT_API_PLATFORM_VERSION@.pc
 
 AM_CFLAGS = $(GLIB_CFLAGS) $(OPENMP_CFLAGS)
 
-LIBS = $(GLIB_LIBS) @LIBS@
+LIBS = $(GLIB_LIBS) @LIBS@ $(RUST_NATIVE_LIBS)
 
 lib_LTLIBRARIES = libmypaint-@LIBMYPAINT_API_PLATFORM_VERSION@.la
 
@@ -144,6 +144,7 @@ rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.
 	rust/src/ffi/brush_settings.rs rust/src/ffi/brush_settings/data.rs rust/src/ffi/color.rs \
 	rust/src/ffi/composite.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/fixed_surface.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
+	rust/src/ffi/parallel.rs rust/src/ffi/parallel/rayon_pool.rs \
 	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/queue.rs rust/src/ffi/rectangle.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs rust/src/ffi/surface.rs rust/src/ffi/symmetry.rs \
 	rust/src/ffi/tile_request.rs rust/src/ffi/tiled_sampling.rs rust/src/ffi/tiled_surface.rs rust/src/ffi/tiled_transaction.rs
 
@@ -164,11 +165,15 @@ rust-ffi.$(OBJEXT): $(rust_sources) Makefile
 	$(AM_V_GEN)RUSTC="$(RUSTC)" RUSTFLAGS="$(RUSTFLAGS)" CARGO_BUILD_BUILD_DIR=cargo-build \
 		"$(CARGO)" rustc --locked --offline \
 		--manifest-path "$(srcdir)/rust/Cargo.toml" --target-dir cargo-build \
-		--target "$(RUST_TARGET)" --profile "$(RUST_PROFILE)" --lib $(RNG_CARGO_FLAGS) \
+		--target "$(RUST_TARGET)" --profile "$(RUST_PROFILE)" --lib $(RUST_CARGO_FLAGS) \
 		-- -Crelocation-model=pic $(RUST_ALIGNMENT_FLAGS) --emit=obj
 	$(AM_V_at)obj=$$(find cargo-build -type f -name 'tippy-*.o'); \
 		test -f "$$obj" || { echo 'Expected one tippy object from Cargo' >&2; exit 1; }; \
 		mv "$$obj" $@
+if RAYON
+	$(AM_V_at)$(RUST_OBJCOPY) --wildcard --localize-symbol='_R*' --localize-symbol='__R*' \
+		--localize-symbol=rust_eh_personality --localize-symbol=_rust_eh_personality $@
+endif
 	$(AM_V_at)rm -rf cargo-build
 
 # Describe the precompiled PIC object in libtool's native object file format.

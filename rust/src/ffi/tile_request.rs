@@ -4,7 +4,7 @@
 
 //! Initialize and dispatch a tile request through the public C layouts.
 
-use super::{surface::Surface, tiled_surface::mypaint_tiled_surface_layout as layout};
+use super::{parallel, surface::Surface};
 use core::{
     ffi::{c_int, c_void},
     ptr,
@@ -31,21 +31,23 @@ pub(super) struct TiledSurfacePrefix {
     pub(super) request_end: Option<RequestCallback>,
 }
 
-unsafe extern "C" {
-    fn mypaint_tiled_thread_id() -> c_int;
-}
-
 impl TileRequest {
     #[inline]
-    pub(super) fn new(level: c_int, x: c_int, y: c_int, readonly: c_int, openmp: bool) -> Self {
+    pub(super) fn new(
+        level: c_int,
+        x: c_int,
+        y: c_int,
+        readonly: c_int,
+        with_thread_id: bool,
+    ) -> Self {
         Self {
             x,
             y,
             readonly,
             buffer: ptr::null_mut(),
             context: ptr::null_mut(),
-            thread_id: if openmp {
-                unsafe { mypaint_tiled_thread_id() }
+            thread_id: if with_thread_id {
+                parallel::thread_id()
             } else {
                 -1
             },
@@ -70,8 +72,8 @@ impl TileRequest {
 
 #[cold]
 #[inline(never)]
-unsafe fn set_openmp_thread_id(request: *mut TileRequest) {
-    unsafe { (*request).thread_id = mypaint_tiled_thread_id() };
+unsafe fn set_thread_id(request: *mut TileRequest) {
+    unsafe { (*request).thread_id = parallel::thread_id() };
 }
 
 /// # Safety
@@ -87,8 +89,8 @@ pub unsafe extern "C" fn mypaint_tile_request_init(
     // Store the request before calling the runtime so the serial path has no
     // arguments to save across a call.
     unsafe { request.write(TileRequest::new(level, x, y, readonly, false)) };
-    if layout.openmp != 0 {
-        unsafe { set_openmp_thread_id(request) };
+    if parallel::enabled() {
+        unsafe { set_thread_id(request) };
     }
 }
 

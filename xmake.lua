@@ -47,6 +47,12 @@ option("openmp")
     set_description("Enable OpenMP in the brush engine")
 option_end()
 
+option("rayon")
+    set_default(false)
+    set_showmenu(true)
+    set_description("Use Rayon for parallel tile processing")
+option_end()
+
 option("i18n")
     set_default(false)
     set_showmenu(true)
@@ -92,6 +98,8 @@ target("mypaint")
     elseif is_plat("windows") and is_kind("shared") then
         add_rules("utils.symbols.export_all", {export_filter = function (symbol)
             return not symbol:startswith("__") and symbol ~= "mypaint_preset_stderr"
+                and (not has_config("rayon")
+                    or (not symbol:startswith("_R") and symbol ~= "rust_eh_personality"))
         end})
     end
     if with_glib then
@@ -110,6 +118,7 @@ target("mypaint")
         end
     end
     on_load(function (target)
+        assert(not (has_config("rayon") and has_config("openmp")), "choose either Rayon or OpenMP")
         assert(target:is_static() or target:is_shared(), "choose --kind=static or --kind=shared")
         if has_config("lto") then
             target:add("cflags", "-flto", {force = true})

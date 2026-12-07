@@ -30,7 +30,7 @@ const struct {
     size_t symmetry, queue, box_count, dirty_count, boxes, default_boxes;
     size_t threadsafe_tile_requests, tile_size_field;
     size_t size, align;
-    int tile_size, rand_max, openmp, default_box_count;
+    int tile_size, rand_max, openmp, default_box_count, max_threads;
 } mypaint_tiled_surface_layout = {
     offsetof(MyPaintTiledSurface, symmetry_data), offsetof(MyPaintTiledSurface, operation_queue),
     offsetof(MyPaintTiledSurface, num_bboxes), offsetof(MyPaintTiledSurface, num_bboxes_dirtied),
@@ -43,7 +43,7 @@ const struct {
 #else
     0,
 #endif
-    NUM_BBOXES_DEFAULT
+    NUM_BBOXES_DEFAULT, MYPAINT_MAX_THREADS
 };
 
 /* The platform's C runtime may define stderr as a macro. */

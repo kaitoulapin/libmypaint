@@ -132,13 +132,25 @@ AC_ARG_ENABLE([legacy-rng],
   [AS_HELP_STRING([--enable-legacy-rng], [use the original Knuth RNG sequence])],
   [AS_CASE([$enableval], [yes|no], [], [AC_MSG_ERROR([--enable-legacy-rng takes yes or no])])],
   [enable_legacy_rng=no])
-RNG_CARGO_FLAGS=
+RUST_CARGO_FLAGS=
 AS_IF([test "$enable_legacy_rng" = yes], [
-  RNG_CARGO_FLAGS="--features legacy-rng"
+  RUST_CARGO_FLAGS="--features legacy-rng"
   AC_DEFINE([MYPAINT_TEST_LEGACY_RNG], [1], [Use legacy Knuth reference vectors in the RNG test])
 ])
-AC_SUBST([RNG_CARGO_FLAGS])
 AM_CONDITIONAL([LEGACY_RNG], [test "$enable_legacy_rng" = yes])
+
+AC_ARG_ENABLE([rayon],
+  [AS_HELP_STRING([--enable-rayon], [use Rayon for parallel tile processing])],
+  [AS_CASE([$enableval], [yes|no], [], [AC_MSG_ERROR([--enable-rayon takes yes or no])])],
+  [enable_rayon=no])
+AS_IF([test "$enable_rayon" = yes], [
+  AS_IF([test "$enable_openmp" = yes], [AC_MSG_ERROR([choose either Rayon or OpenMP])])
+  AC_CHECK_TOOLS([RUST_OBJCOPY], [llvm-objcopy objcopy], [no])
+  AS_IF([test "$RUST_OBJCOPY" = no], [AC_MSG_ERROR([Rayon requires objcopy for the target format])])
+  RUST_CARGO_FLAGS="$RUST_CARGO_FLAGS --features rayon"
+])
+AC_SUBST([RUST_CARGO_FLAGS])
+AM_CONDITIONAL([RAYON], [test "$enable_rayon" = yes])
 
 AS_IF([test -z "$RUST_TARGET"], [
   AS_CASE([$host_os],
@@ -210,14 +222,23 @@ AC_MSG_CHECKING([whether Cargo can build tippy for $RUST_TARGET])
 rm -rf conftest-rust
 AS_IF([RUSTC="$RUSTC" CARGO_BUILD_BUILD_DIR=conftest-rust \
        "$CARGO" rustc --manifest-path "$srcdir/rust/Cargo.toml" --locked --offline \
-       --target-dir conftest-rust --target "$RUST_TARGET" --profile "$RUST_PROFILE" --lib $RNG_CARGO_FLAGS \
-       -- -Crelocation-model=pic $RUST_ALIGNMENT_FLAGS --emit=obj >&AS_MESSAGE_LOG_FD 2>&1], [], [
+       --target-dir conftest-rust --target "$RUST_TARGET" --profile "$RUST_PROFILE" --lib $RUST_CARGO_FLAGS \
+       -- -Crelocation-model=pic $RUST_ALIGNMENT_FLAGS --emit=obj --print=native-static-libs >conftest-rust.log 2>&1], [], [
+  cat conftest-rust.log >&AS_MESSAGE_LOG_FD
   AC_MSG_FAILURE([tippy requires Rust 1.100.1 or later with the $RUST_TARGET target libraries and the locked Cargo dependencies. Run cargo fetch --manifest-path rust/Cargo.toml --locked from the source directory])
 ])
+cat conftest-rust.log >&AS_MESSAGE_LOG_FD
+RUST_NATIVE_LIBS=
+AS_IF([test "$enable_rayon" = yes], [
+  RUST_NATIVE_LIBS=`sed -n 's/^note: native-static-libs: //p' conftest-rust.log`
+  AS_IF([test -z "$RUST_NATIVE_LIBS"], [AC_MSG_FAILURE([rustc did not report native link libraries for Rayon])])
+])
+AC_SUBST([RUST_NATIVE_LIBS])
+rm -f conftest-rust.log
 rust_object=`find conftest-rust -type f -name 'tippy-*.o'`
 AS_IF([test -f "$rust_object"], [], [AC_MSG_FAILURE([expected one tippy object from Cargo])])
 save_LIBS=$LIBS
-LIBS="$rust_object $LIBS"
+LIBS="$rust_object $RUST_NATIVE_LIBS $LIBS"
 AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include "$srcdir/tiled-surface-abi.c"
                                   extern void *rng_double_new(long);
                                   extern void rng_double_free(void *);]],

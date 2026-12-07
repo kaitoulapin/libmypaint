@@ -44,13 +44,16 @@ rule("mypaint.pkgconfig")
             LIBMYPAINT_API_PLATFORM_VERSION = fullversion:match("^(%d+%.%d+)"),
             GEGL_VERSION = "0.4",
             PKG_CONFIG_REQUIRES = (has_config("glib") or has_config("gegl")) and "gobject-2.0" or "",
-            OPENMP_CFLAGS = ""
+            OPENMP_CFLAGS = "",
+            RUST_NATIVE_LIBS = ""
         }
         local template = target:extraconf("rules", "mypaint.pkgconfig", "template") or "libmypaint.pc.in"
-        local pc = io.readfile(path.join(os.projectdir(), template)):gsub("@([%w_]+)@", vars)
         if target:name() == "mypaint" and target:is_static() then
             local libs = {}
-            if not target:is_plat("windows", "mingw") then
+            local rust_libs = target:data("mypaint.rust_native_libs")
+            if rust_libs then
+                table.insert(libs, rust_libs)
+            elseif not target:is_plat("windows", "mingw") then
                 table.insert(libs, "-lm")
             end
             for _, name in ipairs({"openmp", "libintl"}) do
@@ -62,8 +65,9 @@ rule("mypaint.pkgconfig")
                     end
                 end
             end
-            pc = pc .. "Libs.private: " .. table.concat(libs, " ") .. "\n"
+            vars.RUST_NATIVE_LIBS = table.concat(libs, " ")
         end
+        local pc = io.readfile(path.join(os.projectdir(), template)):gsub("@([%w_]+)@", vars)
         os.mkdir(pcdir)
         io.writefile(path.join(pcdir, "lib" .. target:basename() .. ".pc"), pc)
     end)

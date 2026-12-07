@@ -5,10 +5,11 @@
 //! Manage transaction storage in the caller-owned C surface.
 
 use super::{
+    parallel,
     queue::{self, OperationQueue},
     rectangle::{Rectangles, write_roi},
     symmetry::{self, SymmetryData, SymmetryState},
-    tiled_sampling::{mypaint_tiled_foreach, process_tile, surface_queue},
+    tiled_sampling::{process_tile, surface_queue},
     tiled_surface::{field, mypaint_tiled_surface_layout as layout},
 };
 use crate::surface::{
@@ -124,15 +125,15 @@ unsafe extern "C" fn flush_index(context: *const c_void, index: c_int) {
 unsafe fn flush_dirty(surface: *mut c_void, tiles: *const TileIndex, count: c_int) {
     // Like the C loop, consume a stable dirty list. No Rust reference to the
     // operation queue is held across the tile callbacks.
-    if layout.openmp != 0 {
+    if parallel::enabled() {
         let threadsafe =
             unsafe { field::<c_int>(surface, layout.threadsafe_tile_requests).read() != 0 };
         let context = FlushContext { surface, tiles };
         unsafe {
-            mypaint_tiled_foreach(
-                0,
-                count - 1,
-                c_int::from(threadsafe && count > 3),
+            parallel::for_each(
+                surface,
+                0..=count - 1,
+                threadsafe && count > 3,
                 flush_index,
                 ptr::from_ref(&context).cast(),
             )

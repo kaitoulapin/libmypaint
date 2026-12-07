@@ -90,7 +90,10 @@ impl AsMut<TileQueue<PendingDab>> for TileSlot {
     }
 }
 
-pub struct OperationQueue(OperationQueues<TileSlot>);
+pub struct OperationQueue(
+    OperationQueues<TileSlot>,
+    #[cfg(feature = "rayon")] pub(super) super::parallel::PoolLease,
+);
 
 impl OperationQueue {
     #[inline]
@@ -128,7 +131,11 @@ unsafe fn with_tile<R>(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn operation_queue_new() -> *mut OperationQueue {
-    Box::into_raw(Box::new(OperationQueue(OperationQueues::default())))
+    Box::into_raw(Box::new(OperationQueue(
+        OperationQueues::default(),
+        #[cfg(feature = "rayon")]
+        super::parallel::PoolLease::default(),
+    )))
 }
 
 /// # Safety

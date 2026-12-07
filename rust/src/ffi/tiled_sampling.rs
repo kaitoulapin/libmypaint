@@ -3,10 +3,11 @@
 // SPDX-FileCopyrightText: 2012 Jon Nordby <jononor@gmail.com>
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-//! Tile lifetimes and the C scheduler for canvas pickup and queue flushing.
+//! Tile lifetimes and scheduling for canvas pickup and queue flushing.
 
 use super::{
     dab_mask::mypaint_render_dab_mask,
+    parallel,
     queue::{self, OperationQueue},
     sampling::accumulate_pickup,
     tile_request::TileRequest,
@@ -25,17 +26,6 @@ use core::{
 };
 
 unsafe extern "C" {
-    pub(super) fn mypaint_tiled_foreach(
-        top: c_int,
-        bottom: c_int,
-        parallel: c_int,
-        sample: unsafe extern "C" fn(*const c_void, c_int),
-        context: *const c_void,
-    );
-    fn mypaint_tiled_pick_accumulate(
-        accumulate: unsafe extern "C" fn(*const c_void),
-        context: *const c_void,
-    );
     fn puts(message: *const c_char) -> c_int;
 }
 
@@ -59,7 +49,7 @@ unsafe fn start(
     tile: TileIndex,
     readonly: bool,
     request: *mut TileRequest,
-    openmp: bool,
+    with_thread_id: bool,
 ) -> *mut u16 {
     unsafe {
         request.write(TileRequest::new(
@@ -67,7 +57,7 @@ unsafe fn start(
             tile.x,
             tile.y,
             c_int::from(readonly),
-            openmp,
+            with_thread_id,
         ));
         TileRequest::start(surface, request);
         (*request).buffer
@@ -90,11 +80,11 @@ unsafe fn flush_requested_tile(
     size: c_int,
     first: &OperationDataDrawDab,
     mask: *mut u16,
-    openmp: bool,
+    with_thread_id: bool,
 ) {
     let mut request = MaybeUninit::<TileRequest>::uninit();
     let request = request.as_mut_ptr();
-    let rgba = unsafe { start(surface, tile, false, request, openmp) };
+    let rgba = unsafe { start(surface, tile, false, request, with_thread_id) };
     if rgba.is_null() {
         warn_missing_tile();
         return;
@@ -118,7 +108,7 @@ pub unsafe extern "C" fn process_tile(surface: *mut c_void, x: c_int, y: c_int) 
     };
     let size = layout.tile_size;
     with_mask(size, |mask| unsafe {
-        flush_requested_tile(surface, tile, size, &first, mask, layout.openmp != 0)
+        flush_requested_tile(surface, tile, size, &first, mask, parallel::enabled())
     });
 }
 
@@ -136,8 +126,7 @@ struct TileSample<'a> {
     length: usize,
 }
 
-// OpenMP calls this inside its critical region. The serial path calls it
-// directly with exclusive access to the totals.
+// Parallel visits serialize access to the totals around this callback.
 unsafe extern "C" fn accumulate(context: *const c_void) {
     let sample = unsafe { &*context.cast::<TileSample<'_>>() };
     let pick = sample.pick;
@@ -153,7 +142,7 @@ unsafe extern "C" fn accumulate(context: *const c_void) {
     }
 }
 
-unsafe fn sample_row<const OPENMP: bool>(pick: &PickContext, y: c_int) {
+unsafe fn sample_row<const PARALLEL_BACKEND: bool>(pick: &PickContext, y: c_int) {
     let PickContext {
         surface,
         size,
@@ -165,11 +154,13 @@ unsafe fn sample_row<const OPENMP: bool>(pick: &PickContext, y: c_int) {
         for x in left.x..=right.x {
             let tile = TileIndex { x, y };
             if let Some(first) = unsafe { queue::pop_dab(surface_queue(*surface), tile) } {
-                unsafe { flush_requested_tile(*surface, tile, *size, &first, mask, OPENMP) };
+                unsafe {
+                    flush_requested_tile(*surface, tile, *size, &first, mask, PARALLEL_BACKEND)
+                };
             }
             let mut request = MaybeUninit::<TileRequest>::uninit();
             let request = request.as_mut_ptr();
-            let rgba = unsafe { start(*surface, tile, true, request, OPENMP) };
+            let rgba = unsafe { start(*surface, tile, true, request, PARALLEL_BACKEND) };
             if rgba.is_null() {
                 warn_missing_tile();
                 break;
@@ -196,8 +187,8 @@ unsafe fn sample_row<const OPENMP: bool>(pick: &PickContext, y: c_int) {
             };
             let context = (&raw const sample).cast();
             unsafe {
-                if OPENMP {
-                    mypaint_tiled_pick_accumulate(accumulate, context);
+                if PARALLEL_BACKEND {
+                    parallel::pick_accumulate(accumulate, context);
                 } else {
                     accumulate(context);
                 }
@@ -207,7 +198,7 @@ unsafe fn sample_row<const OPENMP: bool>(pick: &PickContext, y: c_int) {
     });
 }
 
-unsafe extern "C" fn sample_openmp_row(context: *const c_void, row: c_int) {
+unsafe extern "C" fn sample_parallel_row(context: *const c_void, row: c_int) {
     unsafe { sample_row::<true>(&*context.cast::<PickContext>(), row) };
 }
 
@@ -242,16 +233,16 @@ pub unsafe extern "C" fn get_color(
         pickup,
         sums: UnsafeCell::new(Sums::default()),
     };
-    if layout.openmp != 0 {
+    if parallel::enabled() {
         let threadsafe = unsafe { *field::<c_int>(surface, layout.threadsafe_tile_requests) != 0 };
         // Preserve the original threshold and inactive OpenMP region.
         let tiles = (i64::from(max.x) - i64::from(min.x)) * (i64::from(max.y) - i64::from(min.y));
         unsafe {
-            mypaint_tiled_foreach(
-                min.y,
-                max.y,
-                c_int::from(threadsafe && tiles > 3),
-                sample_openmp_row,
+            parallel::for_each(
+                surface,
+                min.y..=max.y,
+                threadsafe && tiles > 3,
+                sample_parallel_row,
                 (&raw const pick).cast(),
             )
         };

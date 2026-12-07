@@ -10,3 +10,4 @@ Version: @LIBMYPAINT_VERSION@
 Requires: @PKG_CONFIG_REQUIRES@
 Cflags: -I${includedir}/libmypaint-@LIBMYPAINT_API_PLATFORM_VERSION@
 Libs: -L${libdir} -lmypaint-@LIBMYPAINT_API_PLATFORM_VERSION@ @OPENMP_CFLAGS@
+Libs.private: @RUST_NATIVE_LIBS@

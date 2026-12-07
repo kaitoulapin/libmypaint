@@ -3,7 +3,7 @@
 
 //! Internal Rust components for the MyPaint brush engine.
 
-#![cfg_attr(not(test), no_std)]
+#![cfg_attr(not(any(test, feature = "rayon")), no_std)]
 #![deny(unsafe_code)]
 
 extern crate alloc;
