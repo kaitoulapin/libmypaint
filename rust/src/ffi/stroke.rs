@@ -37,7 +37,7 @@ struct SurfaceCallbacks {
     linear: c_int,
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_stroke_to(
     owner: *mut BrushState,
     surface: *mut c_void,
@@ -199,22 +199,22 @@ unsafe fn stroke_to(
         .finish_event(painted, seconds, event.input.pressure, pressure_delta)
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_stroke_get_painting_time(owner: *const BrushState) -> f64 {
     unsafe { (*owner).stroke.painting_seconds() }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_stroke_set_print_inputs(owner: *mut BrushState, enabled: c_int) {
     unsafe { (*owner).stroke.print_inputs = enabled != 0 };
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_stroke_request_reset(owner: *mut BrushState) {
     unsafe { (*owner).stroke.reset_requested = true };
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_stroke_start(owner: *mut BrushState) {
     unsafe { (*owner).stroke.new_stroke() };
 }

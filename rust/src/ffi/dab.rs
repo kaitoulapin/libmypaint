@@ -83,7 +83,7 @@ impl dab::Math for Libm {
 
 /// The raw owner remains live for the entire call. Each Rust borrow is scoped
 /// around one phase, so both surface callbacks can reenter the brush API.
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_draw_brush_dab(
     owner: *mut BrushState,
     surface: *mut c_void,
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn mypaint_draw_brush_dab(
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_dab_offsets(
     owner: *const BrushState,
     base_radius: f32,
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn mypaint_brush_dab_offsets(
     geometry::directional_offsets::<Libm>(&dab::directional_settings(dynamics, flip), base_radius)
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_dab_bucket(owner: *mut BrushState) -> *mut f32 {
     let setting = unsafe { (*owner).dynamics.settings[setting::SMUDGE_BUCKET] };
     let words = unsafe { (*owner).bucket_words };
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn mypaint_brush_dab_bucket(owner: *mut BrushState) -> *mu
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_dab_bucket_state(
     owner: *const BrushState,
     index: c_int,
@@ -207,18 +207,18 @@ pub unsafe extern "C" fn mypaint_brush_dab_bucket_state(
 
 #[repr(C)]
 pub struct BucketRange {
-    first: c_int,
-    last: c_int,
+    pub(super) first: c_int,
+    pub(super) last: c_int,
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_dab_bucket_range(owner: *const BrushState) -> BucketRange {
     let [first, last] = unsafe { (*owner).dab.used_range() };
     BucketRange { first, last }
 }
 
 /// The legacy helper permits the caller to supply its own bucket.
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_dab_update_smudge(
     owner: *const BrushState,
     surface: *mut c_void,

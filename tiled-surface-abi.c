@@ -1,4 +1,6 @@
-// SPDX-License-Identifier: Apache-2.0 OR MIT
+// SPDX-License-Identifier: ISC AND (Apache-2.0 OR MIT)
+// SPDX-FileCopyrightText: 2008 Martin Renold <martinxyz@gmx.ch>
+// SPDX-FileCopyrightText: 2012 Jon Nordby <jononor@gmail.com>
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
 #include "mypaint-tiled-surface.h"
@@ -29,7 +31,7 @@ MYPAINT_INTERNAL
 const struct {
     size_t symmetry, queue, box_count, dirty_count, boxes;
     size_t threadsafe_tile_requests, request_start, request_end;
-    size_t size, align;
+    size_t size, align, draw_dab;
     int tile_size, rand_max, openmp;
 } mypaint_tiled_surface_layout = {
     offsetof(MyPaintTiledSurface, symmetry_data), offsetof(MyPaintTiledSurface, operation_queue),
@@ -37,6 +39,7 @@ const struct {
     offsetof(MyPaintTiledSurface, bboxes), offsetof(MyPaintTiledSurface, threadsafe_tile_requests),
     offsetof(MyPaintTiledSurface, tile_request_start), offsetof(MyPaintTiledSurface, tile_request_end),
     sizeof(MyPaintTiledSurface), offsetof(struct SurfaceAlignment, surface),
+    offsetof(MyPaintSurface, draw_dab),
     MYPAINT_TILE_SIZE, RAND_MAX,
 #ifdef _OPENMP
     1
@@ -44,6 +47,18 @@ const struct {
     0
 #endif
 };
+
+void
+mypaint_surface_get_color(MyPaintSurface *self,
+                        float x, float y,
+                        float radius,
+                        float * color_r, float * color_g, float * color_b, float * color_a,
+                        float paint
+                        )
+{
+    assert(self->get_color);
+    self->get_color(self, x, y, radius, color_r, color_g, color_b, color_a, paint);
+}
 
 MYPAINT_INTERNAL
 void mypaint_tiled_warn_symmetry(int type)

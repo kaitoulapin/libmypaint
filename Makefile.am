@@ -99,6 +99,7 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS = \
 if PLATFORM_WIN32
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS += \
     -Wl,--exclude-symbols,mypaint_composite_dab \
+    -Wl,--exclude-symbols,mypaint_brush_alloc \
     -Wl,--exclude-symbols,mypaint_fixed_alloc \
     -Wl,--exclude-symbols,mypaint_fixed_drop \
     -Wl,--exclude-symbols,mypaint_fixed_tile_request_start \
@@ -153,7 +154,7 @@ rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.
 	rust/src/surface/pigment.rs rust/src/surface/pigment/fast_pow.rs \
 	rust/src/surface/queue.rs rust/src/surface/sampling.rs rust/src/surface/submission.rs rust/src/surface/symmetry.rs \
 	rust/src/rng.rs rust/src/rng/knuth.rs rust/src/rng/xoshiro256_plus.rs \
-	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/color.rs \
+	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/brush.rs rust/src/ffi/color.rs \
 	rust/src/ffi/composite.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/fixed_surface.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
 	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/queue.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs \

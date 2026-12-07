@@ -3,15 +3,26 @@
 
 #include <glib-object.h>
 
+static gpointer
+copy_brush(gpointer brush)
+{
+    mypaint_brush_ref(brush);
+    return brush;
+}
+
+static void
+free_brush(gpointer brush)
+{
+    mypaint_brush_unref(brush);
+}
+
 GType
 mypaint_brush_get_type (void)
 {
     static GType type = 0;
 
     if (!type) {
-        type = g_boxed_type_register_static("MyPaintBrush",
-                                            (GBoxedCopyFunc) mypaint_brush_ref,
-                                            (GBoxedFreeFunc) mypaint_brush_unref);
+        type = g_boxed_type_register_static("MyPaintBrush", copy_brush, free_brush);
     }
 
     return type;

@@ -45,6 +45,8 @@ LDADD = \
 	libmypaint-tests.a				\
 	$(top_builddir)/libmypaint-@LIBMYPAINT_API_PLATFORM_VERSION@.la
 
+test_brush_persistence_LDADD = $(LDADD) $(GLIB_LIBS)
+
 EXTRA_DIST = \
 	brushes/bulk.myb			\
 	brushes/charcoal.myb		\

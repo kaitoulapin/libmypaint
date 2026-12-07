@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-//! Private exchange of brush events and state with the C rendering loop.
+//! Brush ownership and dynamics at the C boundary.
 
 use super::geometry::Libm;
 use super::mapping::{self, BrushSettings};
@@ -62,6 +62,7 @@ pub struct BrushState {
     pub(super) rng: BrushRng,
     pub(super) buckets: *mut f32,
     pub(super) bucket_words: usize,
+    pub(super) refcount: c_int,
 }
 
 impl BrushState {
@@ -87,34 +88,30 @@ impl BrushState {
 }
 
 /// C can use the state view when Rust holds no references to it.
+#[cfg(windows)]
 #[repr(C)]
 pub struct StateView {
     owner: *mut BrushState,
     states: *mut f32,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn mypaint_dynamics_new(
+fn alloc_brush(
     state_count: usize,
     setting_count: usize,
     input_count: usize,
     bucket_count: c_int,
-) -> StateView {
-    let failure = StateView {
-        owner: ptr::null_mut(),
-        states: ptr::null_mut(),
-    };
+) -> *mut BrushState {
     if (state_count, setting_count, input_count) != (state::COUNT, setting::COUNT, input::COUNT) {
-        return failure;
+        return ptr::null_mut();
     }
 
     let count = bucket_count.max(0) as usize;
     let Ok(layout) = core::alloc::Layout::array::<[f32; BUCKET_WORDS]>(count) else {
-        return failure;
+        return ptr::null_mut();
     };
     let owner = unsafe { malloc(mem::size_of::<BrushState>()) }.cast::<BrushState>();
     if owner.is_null() {
-        return failure;
+        return ptr::null_mut();
     }
     let buckets = if count == 0 {
         ptr::NonNull::<f32>::dangling().as_ptr()
@@ -123,7 +120,7 @@ pub extern "C" fn mypaint_dynamics_new(
     };
     if buckets.is_null() {
         unsafe { free(owner.cast()) };
-        return failure;
+        return ptr::null_mut();
     }
 
     let bucket_words = count * BUCKET_WORDS;
@@ -137,15 +134,45 @@ pub extern "C" fn mypaint_dynamics_new(
             rng: INITIAL_RNG,
             buckets,
             bucket_words,
+            refcount: 1,
         });
-        StateView {
-            owner,
-            states: ptr::addr_of_mut!((*owner).dynamics.states).cast(),
-        }
     }
+    owner
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn mypaint_brush_alloc(
+    state_count: usize,
+    setting_count: usize,
+    input_count: usize,
+    bucket_count: c_int,
+) -> *mut BrushState {
+    let brush = alloc_brush(state_count, setting_count, input_count, bucket_count);
+    if let Some(brush) = unsafe { brush.as_mut() } {
+        brush.reset_drawing_state();
+    }
+    brush
+}
+
+// MinGW historically exports this entry point, including its two-pointer result.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub extern "C" fn mypaint_dynamics_new(
+    state_count: usize,
+    setting_count: usize,
+    input_count: usize,
+    bucket_count: c_int,
+) -> StateView {
+    let owner = alloc_brush(state_count, setting_count, input_count, bucket_count);
+    let states = if owner.is_null() {
+        ptr::null_mut()
+    } else {
+        unsafe { ptr::addr_of_mut!((*owner).dynamics.states).cast() }
+    };
+    StateView { owner, states }
+}
+
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_dynamics_free(owner: *mut BrushState) {
     unsafe {
         if (*owner).bucket_words != 0 {
@@ -156,12 +183,12 @@ pub unsafe extern "C" fn mypaint_dynamics_free(owner: *mut BrushState) {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_dynamics_reset(owner: *mut BrushState) {
     unsafe { &mut *owner }.reset_drawing_state();
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_dynamics_base_changed(
     owner: *mut BrushState,
     setting: usize,
@@ -170,7 +197,7 @@ pub unsafe extern "C" fn mypaint_dynamics_base_changed(
     unsafe { &mut *owner }.set_base(setting, value);
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_mapping_base(
     owner: *const BrushState,
     setting: usize,
@@ -182,7 +209,7 @@ pub unsafe extern "C" fn mypaint_brush_mapping_base(
         .unwrap_or(0.0)
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_mapping_set_n(
     owner: *mut BrushState,
     setting: usize,
@@ -192,7 +219,7 @@ pub unsafe extern "C" fn mypaint_brush_mapping_set_n(
     unsafe { &mut (*owner).mappings }.set_len(setting, input, len as usize, mapping::new_curves);
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_mapping_get_n(
     owner: *const BrushState,
     setting: usize,
@@ -203,7 +230,7 @@ pub unsafe extern "C" fn mypaint_brush_mapping_get_n(
         .map_or(0, |curve| curve.len() as c_int)
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_mapping_input_count(
     owner: *const BrushState,
     setting: usize,
@@ -211,7 +238,7 @@ pub unsafe extern "C" fn mypaint_brush_mapping_input_count(
     unsafe { &(*owner).mappings }.input_count(setting) as c_int
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_mapping_set_point(
     owner: *mut BrushState,
     setting: usize,
@@ -229,7 +256,7 @@ pub unsafe extern "C" fn mypaint_brush_mapping_set_point(
     );
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_brush_mapping_get_point(
     owner: *const BrushState,
     setting: usize,
@@ -267,7 +294,7 @@ fn print_inputs(inputs: &[f32; input::COUNT], rotation: f32, dab_angle: f32) {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_dynamics_print_inputs(
     inputs: *const [f32; input::COUNT],
     rotation: f32,
@@ -303,7 +330,7 @@ impl BrushState {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_dynamics_update(
     owner: *mut BrushState,
     step: *const StrokeStep,
@@ -313,7 +340,7 @@ pub unsafe extern "C" fn mypaint_dynamics_update(
     unsafe { (&mut *owner).apply_step(&*step, zoom, rotation) };
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_dynamics_count(
     owner: *mut BrushState,
     x: f32,

@@ -8,6 +8,7 @@ rule("mypaint.abi")
             target:set("suffixname", "-0")
             if target:name() == "mypaint" then
                 target:add("shflags", "-Wl,--exclude-symbols,mypaint_composite_dab",
+                    "-Wl,--exclude-symbols,mypaint_brush_alloc",
                     "-Wl,--exclude-symbols,mypaint_fixed_alloc",
                     "-Wl,--exclude-symbols,mypaint_fixed_drop",
                     "-Wl,--exclude-symbols,mypaint_fixed_tile_request_start",

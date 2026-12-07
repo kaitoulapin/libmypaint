@@ -146,7 +146,7 @@ pub unsafe extern "C" fn mypaint_preset_load(
     ))
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_preset_defaults(owner: *mut BrushState) {
     preset::apply_defaults(unsafe { &mut *owner });
 }

@@ -1,5 +1,11 @@
-
+#ifdef HAVE_CONFIG_H
+#include <config.h>
+#endif
 #include "mypaint-brush.h"
+
+#if MYPAINT_CONFIG_USE_GLIB
+#include "glib/mypaint-brush.h"
+#endif
 
 #include "testutils.h"
 
@@ -247,12 +253,55 @@ test_brush_load_inputs(void *user_data)
     return passed;
 }
 
+static int
+test_brush_reference_ownership(void *user_data)
+{
+    MyPaintBrush *brush = mypaint_brush_new();
+    if (!expect_true(brush != NULL, "Create a brush"))
+        return 0;
+
+    mypaint_brush_ref(brush);
+    mypaint_brush_unref(brush);
+    mypaint_brush_set_state(brush, MYPAINT_BRUSH_STATE_X, 17.5f);
+    int passed = expect_float(17.5f, mypaint_brush_get_state(brush, MYPAINT_BRUSH_STATE_X),
+                              "A retained reference keeps the brush state alive");
+    mypaint_brush_unref(brush);
+    return passed;
+}
+
+#if MYPAINT_CONFIG_USE_GLIB
+static int
+test_boxed_brush_reference_ownership(void *user_data)
+{
+    MyPaintBrush *brush = mypaint_brush_new();
+    if (!expect_true(brush != NULL, "Create a brush"))
+        return 0;
+
+    GType type = mypaint_brush_get_type();
+    MyPaintBrush *copy = g_boxed_copy(type, brush);
+    int passed = expect_true(copy == brush, "A boxed copy returns the retained brush");
+    mypaint_brush_unref(brush);
+    if (!passed)
+        return 0;
+
+    mypaint_brush_set_state(copy, MYPAINT_BRUSH_STATE_X, 17.5f);
+    passed = expect_float(17.5f, mypaint_brush_get_state(copy, MYPAINT_BRUSH_STATE_X),
+                          "The boxed copy keeps the brush state alive");
+    g_boxed_free(type, copy);
+    return passed;
+}
+#endif
+
 int
 main(int argc, char **argv)
 {
     TestCase test_cases[] = {
         {"/brush/persistence/load/base_values", test_brush_load_base_values, NULL},
         {"/brush/persistence/load/inputs", test_brush_load_inputs, NULL},
+        {"/brush/persistence/reference", test_brush_reference_ownership, NULL},
+#if MYPAINT_CONFIG_USE_GLIB
+        {"/brush/persistence/boxed_reference", test_boxed_brush_reference_ownership, NULL},
+#endif
     };
 
     return test_cases_run(argc, argv, test_cases, TEST_CASES_NUMBER(test_cases), 0);

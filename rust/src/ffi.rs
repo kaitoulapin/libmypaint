@@ -6,6 +6,7 @@
 #[cfg(not(test))]
 mod allocator;
 mod blend;
+mod brush;
 mod color;
 mod composite;
 mod dab;

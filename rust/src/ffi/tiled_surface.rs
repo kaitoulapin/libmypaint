@@ -44,6 +44,7 @@ pub(super) struct SurfaceLayout {
     pub(super) request_end: usize,
     pub(super) size: usize,
     pub(super) align: usize,
+    pub(super) draw_dab: usize,
     pub(super) tile_size: c_int,
     pub(super) rand_max: c_int,
     pub(super) openmp: c_int,
