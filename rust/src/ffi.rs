@@ -15,6 +15,7 @@ mod geometry;
 mod mapping;
 mod pigment;
 mod preset;
+mod queue;
 mod rng;
 mod sampling;
 mod smudge;

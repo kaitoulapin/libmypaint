@@ -273,8 +273,8 @@ void
 process_tile(MyPaintTiledSurface *self, int tx, int ty)
 {
     TileIndex tile_index = {tx, ty};
-    OperationDataDrawDab *op = operation_queue_pop(self->operation_queue, tile_index);
-    if (!op) {
+    OperationDataDrawDab first;
+    if (!mypaint_queue_pop_dab(self->operation_queue, tile_index, &first)) {
         return;
     }
 
@@ -291,11 +291,8 @@ process_tile(MyPaintTiledSurface *self, int tx, int ty)
 
     uint16_t mask[MYPAINT_TILE_SIZE*MYPAINT_TILE_SIZE+2*MYPAINT_TILE_SIZE];
 
-    while (op) {
-        process_op(rgba_p, mask, tile_index.x, tile_index.y, op);
-        free(op);
-        op = operation_queue_pop(self->operation_queue, tile_index);
-    }
+    mypaint_queue_flush_tile(self->operation_queue, tile_index, MYPAINT_TILE_SIZE,
+                            &first, rgba_p, mask);
 
     mypaint_tiled_surface_tile_request_end(self, &request_data);
 }
@@ -378,14 +375,7 @@ gboolean draw_dab_internal (MyPaintTiledSurface *self, float x, float y,
     int ty1 = floor(floor(y - r_fringe) / MYPAINT_TILE_SIZE);
     int ty2 = floor(floor(y + r_fringe) / MYPAINT_TILE_SIZE);
 
-    for (int ty = ty1; ty <= ty2; ty++) {
-        for (int tx = tx1; tx <= tx2; tx++) {
-            const TileIndex tile_index = {tx, ty};
-            OperationDataDrawDab *op_copy = (OperationDataDrawDab *)malloc(sizeof(OperationDataDrawDab));
-            *op_copy = *op;
-            operation_queue_add(self->operation_queue, tile_index, op_copy);
-        }
-    }
+    mypaint_queue_dab(self->operation_queue, op, tx1, ty1, tx2, ty2);
 
     update_dirty_bbox(&self->bboxes[bbox_index], op);
 

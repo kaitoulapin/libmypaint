@@ -39,4 +39,23 @@ OperationDataDrawDab *operation_queue_pop(OperationQueue *self, TileIndex index)
 OperationDataDrawDab *operation_queue_peek_first(OperationQueue *self, TileIndex index);
 OperationDataDrawDab *operation_queue_peek_last(OperationQueue *self, TileIndex index);
 
+#if defined(__GNUC__) && !defined(_WIN32)
+#define MYPAINT_QUEUE_INTERNAL __attribute__((visibility("hidden")))
+#else
+#define MYPAINT_QUEUE_INTERNAL
+#endif
+
+MYPAINT_QUEUE_INTERNAL
+void mypaint_queue_dab(OperationQueue *queue, const OperationDataDrawDab *dab,
+                       int left, int top, int right, int bottom);
+
+MYPAINT_QUEUE_INTERNAL
+int mypaint_queue_pop_dab(const OperationQueue *queue, TileIndex tile, OperationDataDrawDab *out);
+
+MYPAINT_QUEUE_INTERNAL
+void mypaint_queue_flush_tile(const OperationQueue *queue, TileIndex tile, int tile_size,
+                              const OperationDataDrawDab *first, uint16_t *rgba, uint16_t *mask);
+
+#undef MYPAINT_QUEUE_INTERNAL
+
 #endif // OPERATIONQUEUE_H

@@ -3,6 +3,7 @@
 
 use super::{blend::draw_dab_pixels_BlendMode_Color, dab_mask::mypaint_render_dab_mask};
 use crate::surface::composite::{DabBlend, misses_tile};
+use crate::surface::queue::TileIndex;
 use core::{f64::consts::PI, ffi::c_int, num::NonZeroU16, slice};
 #[cfg(not(target_os = "linux"))]
 use {super::geometry::Libm, crate::brush::geometry::Math};
@@ -32,6 +33,7 @@ fn dab_axis(angle: f32) -> [f32; 2] {
 
 /// Layout of `OperationDataDrawDab` in `operationqueue.h`.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct OperationDataDrawDab {
     x: f32,
     y: f32,
@@ -49,6 +51,22 @@ pub struct OperationDataDrawDab {
     posterize: f32,
     posterize_levels: f32,
     paint: f32,
+}
+
+/// # Safety
+/// The same buffer requirements as for `mypaint_composite_dab` apply.
+#[inline]
+pub(super) unsafe fn composite_queued_dab(
+    rgba: *mut u16,
+    mask: *mut u16,
+    tile_size: c_int,
+    tile: TileIndex,
+    dab: &OperationDataDrawDab,
+) {
+    debug_assert!(dab.hardness > 0.0 || dab.hardness.is_nan());
+    let x = dab.x - tile.x.wrapping_mul(tile_size) as f32;
+    let y = dab.y - tile.y.wrapping_mul(tile_size) as f32;
+    unsafe { mypaint_composite_dab(rgba, mask, tile_size, dab, x, y) };
 }
 
 /// # Safety
