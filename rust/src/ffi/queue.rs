@@ -233,36 +233,28 @@ pub unsafe extern "C" fn operation_queue_peek_last(
 }
 
 /// # Safety
-/// As for `operation_queue_pop`, with writable disjoint storage at `out`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_queue_pop_dab(
-    queue: *const OperationQueue,
-    tile: TileIndex,
-    out: *mut Dab,
-) -> c_int {
-    let Some(dab) = unsafe { with_tile(queue, tile, VecDeque::pop_front) }.flatten() else {
-        return 0;
-    };
-    unsafe { out.write(*dab.as_dab()) };
-    1
+/// Same queue access requirements as `operation_queue_pop`.
+#[inline]
+pub(super) unsafe fn pop_dab(queue: *const OperationQueue, tile: TileIndex) -> Option<Dab> {
+    unsafe { with_tile(queue, tile, VecDeque::pop_front) }
+        .flatten()
+        .map(|dab| *dab.as_dab())
 }
 
 /// # Safety
 /// This worker exclusively owns the tile's queue, and the map stays live and
 /// read-only during the flush. The initial dab, mask and pixel buffers must
 /// meet the requirements of `composite_queued_dab` and be disjoint from the map.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_queue_flush_tile(
+pub(super) unsafe fn flush_tile(
     queue: *const OperationQueue,
     tile: TileIndex,
     tile_size: c_int,
-    first: *const Dab,
+    first: &Dab,
     rgba: *mut u16,
     mask: *mut u16,
 ) {
-    // C has completed the request-start callback. The first dab was popped
-    // before that callback, so a reentrant request can flush the other dabs.
-    unsafe { composite_queued_dab(rgba, mask, tile_size, tile, &*first) };
+    // The request-start callback can reenter and flush the other dabs.
+    unsafe { composite_queued_dab(rgba, mask, tile_size, tile, first) };
     unsafe {
         with_tile(queue, tile, |dabs| {
             for dab in dabs.drain(..) {

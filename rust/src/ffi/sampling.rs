@@ -3,7 +3,7 @@
 
 //! C entry points for canvas color sampling.
 
-use crate::surface::sampling::{self, Run, Schedule, Sums};
+use crate::surface::sampling::{self, Pickup, Run, Schedule, Sums};
 use core::{ffi::c_int, slice};
 
 unsafe extern "C" {
@@ -183,8 +183,49 @@ pub unsafe extern "C" fn mypaint_sample_color_terminated(
 }
 
 /// # Safety
+/// The generated mask and tile must be valid for the indicated lengths and
+/// disjoint from the running totals.
+pub(super) unsafe fn accumulate_pickup(
+    mask: *const u16,
+    mask_length: usize,
+    rgba: *const u16,
+    pixels: usize,
+    sums: &mut Sums,
+    pickup: &Pickup,
+) {
+    if pickup.paint < 0.0 {
+        let [r, g, b] = &mut sums.rgb;
+        unsafe { sample_legacy(mask, rgba, [&mut sums.weight, r, g, b, &mut sums.alpha]) };
+        return;
+    }
+    let mask = unsafe { slice::from_raw_parts(mask, mask_length) };
+    let rgba = unsafe { slice::from_raw_parts(rgba.cast::<[u16; 4]>(), pixels) };
+    *sums = if pickup.interval > 1 {
+        let runs = sampling::tile_runs(mask, rgba);
+        let schedule = random_schedule(pickup.interval, pickup.threshold);
+        sampling::accumulate_random(runs, *sums, pickup.paint, false, schedule)
+    } else if pickup.paint == 0.0 {
+        sampling::accumulate::<true>(
+            sampling::tile_samples(mask, rgba),
+            *sums,
+            pickup.paint,
+            false,
+        )
+    } else {
+        sampling::accumulate::<false>(
+            sampling::tile_samples(mask, rgba),
+            *sums,
+            pickup.paint,
+            false,
+        )
+    };
+}
+
+// The previous Windows DLL exported this entry point.
+/// # Safety
 /// `mask` and `rgba` must be readable for `mask_length` words and `pixels`
 /// RGBA pixels respectively. Outputs must be writable and separate from inputs.
+#[cfg(windows)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mypaint_sample_color_tile(
     mask: *const u16,

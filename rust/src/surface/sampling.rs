@@ -3,7 +3,11 @@
 
 //! Accumulation of premultiplied canvas colors inside a brush mask.
 
-use super::pigment::SampledReflectance;
+use super::{
+    pigment::SampledReflectance,
+    queue::TileIndex,
+    submission::{pixel_bounds, tile_bounds},
+};
 
 const Q15: u32 = 1 << 15;
 
@@ -143,10 +147,66 @@ pub(crate) fn legacy_sse2(samples: impl Iterator<Item = (u16, u64)>) -> [f32; 5]
 }
 
 /// Running totals passed between tiles.
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Sums {
     pub weight: f32,
     pub rgb: [f32; 3],
     pub alpha: f32,
+}
+
+impl Sums {
+    pub(crate) fn color(self, paint: f32) -> [f32; 4] {
+        debug_assert!(self.weight > 0.0);
+        let alpha = self.alpha / self.weight;
+        let legacy = paint < 0.0;
+        let [r, g, b] = if alpha > 0.0 {
+            if legacy {
+                self.rgb.map(|c| (c / self.weight / alpha).clamp(0.0, 1.0))
+            } else {
+                self.rgb.map(|c| c.clamp(0.0, 1.0))
+            }
+        } else {
+            // Preserve the historical visible marker for undefined RGB.
+            [0.0, 1.0, 0.0]
+        };
+        [r, g, b, alpha.clamp(0.0, 1.0)]
+    }
+}
+
+pub(crate) struct Pickup {
+    pub center: [f32; 2],
+    pub radius: f32,
+    pub paint: f32,
+    pub tiles: [TileIndex; 2],
+    pub interval: u16,
+    pub threshold: i32,
+}
+
+impl Pickup {
+    pub(crate) fn new(center: [f32; 2], radius: f32, paint: f32, size: i32, rand_max: i32) -> Self {
+        let radius = radius.clamp(1.0, f32::INFINITY);
+        let tiles = tile_bounds(pixel_bounds(center, radius), size);
+        // Sample every pixel for a small dab and bound the expected number
+        // of samples linearly in the radius for a large one.
+        let interval = if radius <= 2.0 {
+            1
+        } else {
+            (radius * 7.0) as i32
+        };
+        let threshold = if paint < 0.0 || interval == 1 {
+            0
+        } else {
+            (1.0 / (7.0 * radius) * rand_max as f32) as i32
+        };
+        Self {
+            center,
+            radius,
+            paint,
+            tiles,
+            interval: interval as u16,
+            threshold,
+        }
+    }
 }
 
 /// Legacy sampling schedule. Random draws occur for every non-guaranteed pixel.

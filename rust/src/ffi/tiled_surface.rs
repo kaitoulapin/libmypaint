@@ -33,22 +33,27 @@ pub struct SymmetryData {
 }
 
 #[repr(C)]
-struct SurfaceLayout {
+pub(super) struct SurfaceLayout {
     symmetry: usize,
-    queue: usize,
+    pub(super) queue: usize,
     box_count: usize,
     dirty_count: usize,
     boxes: usize,
-    tile_size: c_int,
+    pub(super) threadsafe_tile_requests: usize,
+    pub(super) request_start: usize,
+    pub(super) request_end: usize,
+    pub(super) tile_size: c_int,
+    pub(super) rand_max: c_int,
+    pub(super) openmp: c_int,
 }
 
 unsafe extern "C" {
-    static mypaint_tiled_surface_layout: SurfaceLayout;
+    pub(super) safe static mypaint_tiled_surface_layout: SurfaceLayout;
     fn mypaint_tiled_warn_symmetry(kind: c_int);
 }
 
 #[inline]
-unsafe fn field<T>(surface: *mut c_void, offset: usize) -> *mut T {
+pub(super) unsafe fn field<T>(surface: *mut c_void, offset: usize) -> *mut T {
     unsafe { surface.cast::<u8>().add(offset).cast() }
 }
 
@@ -88,7 +93,7 @@ pub unsafe extern "C" fn draw_dab(
     posterize_levels: f32,
     paint: f32,
 ) -> c_int {
-    let layout = unsafe { &mypaint_tiled_surface_layout };
+    let layout = &mypaint_tiled_surface_layout;
     let dirty = unsafe { field::<c_int>(surface, layout.dirty_count) };
     let Some(dab) = OperationDataDrawDab::prepare(&DabInput {
         center: [x, y],
@@ -170,7 +175,7 @@ pub unsafe extern "C" fn draw_dab_internal(
     }) else {
         return 0;
     };
-    let layout = unsafe { &mypaint_tiled_surface_layout };
+    let layout = &mypaint_tiled_surface_layout;
     let queue = unsafe { &mut **field::<*mut OperationQueue>(surface, layout.queue) };
     let boxes = unsafe { *field::<*mut Rectangle>(surface, layout.boxes) };
     let bbox = unsafe { &mut *boxes.offset(bbox_index as isize) };

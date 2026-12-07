@@ -17,20 +17,14 @@
 #include <config.h>
 
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
-
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 
 #include "mypaint-config.h"
 #include "mypaint-tiled-surface.h"
 #include "tiled-surface-private.h"
 #include "helpers.h"
-#include "brushmodes.h"
 #include "operationqueue.h"
 
 #if defined(__GNUC__) && !defined(_WIN32)
@@ -132,34 +126,6 @@ mypaint_tiled_surface_end_atomic(MyPaintTiledSurface *self, MyPaintRectangles *r
     }
 }
 
-/**
- * mypaint_tiled_surface_tile_request_start:
- *
- * Fetch a tile out from the underlying tile store.
- * When successful, request->data will be set to point to the fetched tile.
- * Consumers must *always* call mypaint_tiled_surface_tile_request_end() with the same
- * request to complete the transaction.
- */
-void mypaint_tiled_surface_tile_request_start(MyPaintTiledSurface *self, MyPaintTileRequest *request)
-{
-    assert(self->tile_request_start);
-    self->tile_request_start(self, request);
-}
-
-/**
- * mypaint_tiled_surface_tile_request_end:
- *
- * Put a (potentially modified) tile back into the underlying tile store.
- *
- * Consumers must *always* call mypaint_tiled_surface_tile_request_start() with the same
- * request to start the transaction before calling this function.
- */
-void mypaint_tiled_surface_tile_request_end(MyPaintTiledSurface *self, MyPaintTileRequest *request)
-{
-    assert(self->tile_request_end);
-    self->tile_request_end(self, request);
-}
-
 /* FIXME: either expose this through MyPaintSurface, or move it into the brush engine */
 /**
  * mypaint_tiled_surface_set_symmetry_state:
@@ -182,29 +148,6 @@ mypaint_tiled_surface_set_symmetry_state(MyPaintTiledSurface *self, gboolean act
 {
     mypaint_symmetry_set_pending( // Only write to the pending new state, nothing gets recalculated here
         &self->symmetry_data, active, center_x, center_y, symmetry_angle, symmetry_type, rot_symmetry_lines);
-}
-
-/**
- * mypaint_tile_request_init:
- *
- * Initialize a request for use with mypaint_tiled_surface_tile_request_start()
- * and mypaint_tiled_surface_tile_request_end()
- */
-void
-mypaint_tile_request_init(MyPaintTileRequest *data, int level,
-                          int tx, int ty, gboolean readonly)
-{
-    data->tx = tx;
-    data->ty = ty;
-    data->readonly = readonly;
-    data->buffer = NULL;
-    data->context = NULL;
-#ifdef _OPENMP
-    data->thread_id = omp_get_thread_num();
-#else
-    data->thread_id = -1;
-#endif
-    data->mipmap_level = level;
 }
 
 #if defined(__GNUC__) && !defined(_WIN32)
@@ -252,35 +195,6 @@ process_op(uint16_t *rgba_p, uint16_t *mask,
     mypaint_composite_dab(rgba_p, mask, MYPAINT_TILE_SIZE, op, x, y);
 }
 
-// Must be threadsafe
-void
-process_tile(MyPaintTiledSurface *self, int tx, int ty)
-{
-    TileIndex tile_index = {tx, ty};
-    OperationDataDrawDab first;
-    if (!mypaint_queue_pop_dab(self->operation_queue, tile_index, &first)) {
-        return;
-    }
-
-    MyPaintTileRequest request_data;
-    const int mipmap_level = 0;
-    mypaint_tile_request_init(&request_data, mipmap_level, tx, ty, FALSE);
-
-    mypaint_tiled_surface_tile_request_start(self, &request_data);
-    uint16_t * rgba_p = request_data.buffer;
-    if (!rgba_p) {
-        printf("Warning: Unable to get tile!\n");
-        return;
-    }
-
-    uint16_t mask[MYPAINT_TILE_SIZE*MYPAINT_TILE_SIZE+2*MYPAINT_TILE_SIZE];
-
-    mypaint_queue_flush_tile(self->operation_queue, tile_index, MYPAINT_TILE_SIZE,
-                            &first, rgba_p, mask);
-
-    mypaint_tiled_surface_tile_request_end(self, &request_data);
-}
-
 /* The historical export accepts a dab with only its geometry initialized. */
 void
 update_dirty_bbox(MyPaintRectangle *bbox, OperationDataDrawDab *op)
@@ -301,132 +215,8 @@ int draw_dab(MyPaintSurface *surface, float x, float y, float radius,
              float colorize, float posterize, float posterize_num, float paint);
 
 
-void get_color (MyPaintSurface *surface, float x, float y,
-                  float radius,
-                  float * color_r, float * color_g, float * color_b, float * color_a,
-                  float paint
-                  )
-{
-    MyPaintTiledSurface *self = (MyPaintTiledSurface *)surface;
-
-    if (radius < 1.0f) radius = 1.0f;
-    const float hardness = 0.5f;
-    const float softness = 0.5f;
-    const float aspect_ratio = 1.0f;
-    const float angle = 0.0f;
-
-    float sum_weight, sum_r, sum_g, sum_b, sum_a;
-    sum_weight = sum_r = sum_g = sum_b = sum_a = 0.0f;
-
-    // in case we return with an error
-    *color_r = 0.0f;
-    *color_g = 1.0f;
-    *color_b = 0.0f;
-
-    // WARNING: some code duplication with draw_dab
-
-    float r_fringe = radius + 1.0f; // +1 should not be required, only to be sure
-
-    int tx1 = floor(floor(x - r_fringe) / MYPAINT_TILE_SIZE);
-    int tx2 = floor(floor(x + r_fringe) / MYPAINT_TILE_SIZE);
-    int ty1 = floor(floor(y - r_fringe) / MYPAINT_TILE_SIZE);
-    int ty2 = floor(floor(y + r_fringe) / MYPAINT_TILE_SIZE);
-    #ifdef _OPENMP
-    int tiles_n = (tx2 - tx1) * (ty2 - ty1);
-    #endif
-
-    // Calculate the `guaranteed sample` interval and
-    // the percentage of pixels to sample for the dab.
-    // The basic idea is to have larger intervals and
-    // lower percentages for really large dabs, to
-    // avoid accumulated rounding errors and heavier
-    // calculations.
-    //
-    // The values are set so that the number of pixels
-    // sampled is _bounded_ linearly by the radius.
-    //
-    // The constant factor 7 is chosen through manual
-    // evaluation of results and gives us a total sample
-    // rate bounded by '1/(r * 3.5)'
-    // Other models may have better properties, some
-    // more thinking needed here.
-    //
-    // For really small radii we'll sample every pixel
-    // in the dab to avoid biasing.
-    const int sample_interval = radius <= 2.0f ? 1 : (int)(radius * 7);
-    const float random_sample_rate = 1.0f / (7 * radius);
-    const int random_sample_threshold = paint < 0.0f || sample_interval == 1
-        ? 0 : (int)(random_sample_rate * RAND_MAX);
-
-    #pragma omp parallel for schedule(static) if(self->threadsafe_tile_requests && tiles_n > 3)
-    for (int ty = ty1; ty <= ty2; ty++) {
-      for (int tx = tx1; tx <= tx2; tx++) {
-
-        // Flush queued draw_dab operations
-        process_tile(self, tx, ty);
-
-        MyPaintTileRequest request_data;
-        const int mipmap_level = 0;
-        mypaint_tile_request_init(&request_data, mipmap_level, tx, ty, TRUE);
-
-        mypaint_tiled_surface_tile_request_start(self, &request_data);
-        uint16_t * rgba_p = request_data.buffer;
-        if (!rgba_p) {
-          printf("Warning: Unable to get tile!\n");
-          break;
-        }
-
-        // first, we calculate the mask (opacity for each pixel)
-        uint16_t mask[MYPAINT_TILE_SIZE*MYPAINT_TILE_SIZE+2*MYPAINT_TILE_SIZE];
-
-        const size_t mask_length = render_dab_mask_with_length(mask,
-            x - tx*MYPAINT_TILE_SIZE, y - ty*MYPAINT_TILE_SIZE, radius, hardness,
-            softness, aspect_ratio, angle);
-
-        // TODO: try atomic operations instead
-        #pragma omp critical
-        {
-          if (paint < 0.0f) {
-            get_color_pixels_legacy(mask, rgba_p, &sum_weight, &sum_r, &sum_g, &sum_b, &sum_a);
-          } else {
-            mypaint_sample_color_tile(mask, mask_length, rgba_p,
-                                      MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE,
-                                      &sum_weight, &sum_r, &sum_g, &sum_b, &sum_a, paint,
-                                      sample_interval, random_sample_threshold);
-          }
-        }
-
-        mypaint_tiled_surface_tile_request_end(self, &request_data);
-      }
-    }
-
-    assert(sum_weight > 0.0f);
-    sum_a /= sum_weight;
-
-    // For legacy sampling, we need to divide
-    // by the total after the accumulation.
-    if (paint < 0.0) {
-        sum_r /= sum_weight;
-        sum_g /= sum_weight;
-        sum_b /= sum_weight;
-    }
-
-    *color_a = CLAMP(sum_a, 0.0f, 1.0f);
-    if (sum_a > 0.0f) {
-      // Straighten the color channels if using legacy sampling.
-      // Clamp to guard against rounding errors.
-      const float demul = paint < 0.0 ? sum_a : 1.0;
-      *color_r = CLAMP(sum_r / demul, 0.0f, 1.0f);
-      *color_g = CLAMP(sum_g / demul, 0.0f, 1.0f);
-      *color_b = CLAMP(sum_b / demul, 0.0f, 1.0f);
-    } else {
-      // it is all transparent, so don't care about the colors
-      // (let's make them ugly so bugs will be visible)
-      *color_r = 0.0f;
-      *color_g = 1.0f;
-      *color_b = 0.0f;
-    }
-}
+void get_color(MyPaintSurface *surface, float x, float y, float radius,
+               float *r, float *g, float *b, float *a, float paint);
 
 /**
  * mypaint_tiled_surface_init: (skip)

@@ -11,8 +11,8 @@ rule("mypaint.abi")
                     "-Wl,--exclude-symbols,mypaint_tiled_surface_layout",
                     "-Wl,--exclude-symbols,mypaint_tiled_warn_symmetry",
                     "-Wl,--exclude-symbols,mypaint_tiled_write_roi",
-                    "-Wl,--exclude-symbols,mypaint_queue_pop_dab",
-                    "-Wl,--exclude-symbols,mypaint_queue_flush_tile")
+                    "-Wl,--exclude-symbols,mypaint_tiled_pick_rows",
+                    "-Wl,--exclude-symbols,mypaint_tiled_pick_accumulate")
             end
         end
         if target:is_plat("linux", "android", "mingw") then

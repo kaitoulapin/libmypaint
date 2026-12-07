@@ -102,8 +102,8 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS += \
     -Wl,--exclude-symbols,mypaint_tiled_surface_layout \
     -Wl,--exclude-symbols,mypaint_tiled_warn_symmetry \
     -Wl,--exclude-symbols,mypaint_tiled_write_roi \
-    -Wl,--exclude-symbols,mypaint_queue_pop_dab \
-    -Wl,--exclude-symbols,mypaint_queue_flush_tile
+    -Wl,--exclude-symbols,mypaint_tiled_pick_rows \
+    -Wl,--exclude-symbols,mypaint_tiled_pick_accumulate
 endif
 
 #    -release @LIBMYPAINT_API_PLATFORM_VERSION@
@@ -153,7 +153,7 @@ rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.
 	rust/src/ffi/composite.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
 	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/queue.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs \
-	rust/src/ffi/tiled_surface.rs
+	rust/src/ffi/tiled_sampling.rs rust/src/ffi/tiled_surface.rs
 
 dist_pkgdata_DATA = COPYING
 rustlicensedir = $(pkgdatadir)/rust-licenses

@@ -83,13 +83,18 @@ impl OperationDataDrawDab {
 
     #[inline]
     pub(crate) fn pixel_bounds(&self) -> [TileIndex; 2] {
-        let fringe = self.radius + 1.0;
-        let corner = |offset| TileIndex {
-            x: floor_pixel(self.x + offset),
-            y: floor_pixel(self.y + offset),
-        };
-        [corner(-fringe), corner(fringe)]
+        pixel_bounds([self.x, self.y], self.radius)
     }
+}
+
+#[inline]
+pub(super) fn pixel_bounds([x, y]: [f32; 2], radius: f32) -> [TileIndex; 2] {
+    let fringe = radius + 1.0;
+    let corner = |offset| TileIndex {
+        x: floor_pixel(x + offset),
+        y: floor_pixel(y + offset),
+    };
+    [corner(-fringe), corner(fringe)]
 }
 
 #[inline]
