@@ -97,6 +97,22 @@ pub(crate) fn pixel_bounds([x, y]: [f32; 2], radius: f32) -> [TileIndex; 2] {
     [corner(-fringe), corner(fringe)]
 }
 
+#[cfg(feature = "rayon")]
+pub(crate) fn clipped_pixel_area(
+    [min, max]: [TileIndex; 2],
+    tile: TileIndex,
+    tile_size: i32,
+) -> usize {
+    let tile_size = i64::from(tile_size);
+    let length = |min, max, tile| {
+        let origin = i64::from(tile) * tile_size;
+        let start = (i64::from(min) - origin).clamp(0, tile_size);
+        let end = (i64::from(max) + 1 - origin).clamp(0, tile_size);
+        (end - start).max(0) as usize
+    };
+    length(min.x, max.x, tile.x) * length(min.y, max.y, tile.y)
+}
+
 #[inline]
 fn floor_pixel(value: f32) -> i32 {
     let truncated = value as i32;

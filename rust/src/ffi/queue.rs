@@ -116,6 +116,39 @@ impl OperationQueue {
 }
 
 /// # Safety
+/// The queue must be live and exclusively accessible for the estimate.
+#[cfg(feature = "rayon")]
+pub(super) unsafe fn has_parallel_flush_work(
+    queue: *const OperationQueue,
+    tiles: &[TileIndex],
+    tile_size: c_int,
+) -> bool {
+    // Estimate the mask footprint, with an allowance for setup per dab.
+    // Stop scanning as soon as the batch reaches about two full tiles of work.
+    const MIN_PIXELS: usize = 8192;
+    const DAB_SETUP: usize = 64;
+
+    use crate::surface::submission::clipped_pixel_area;
+
+    let queue = unsafe { &*queue };
+    let mut work = 0;
+    for &tile in tiles {
+        let Some(slot) = queue.0.tile(tile) else {
+            continue;
+        };
+        let dabs = unsafe { &(*slot.0.get()).dabs };
+        for dab in dabs {
+            let pixels = dab.as_dab().pixel_bounds();
+            work += clipped_pixel_area(pixels, tile, tile_size) + DAB_SETUP;
+            if work >= MIN_PIXELS {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// # Safety
 /// The map must stay live and read-only during the call, and this worker must
 /// have exclusive access to the given tile. Do not call a tile request callback
 /// while its queue is borrowed.

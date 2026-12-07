@@ -128,12 +128,25 @@ unsafe fn flush_dirty(surface: *mut c_void, tiles: *const TileIndex, count: c_in
     if parallel::enabled() {
         let threadsafe =
             unsafe { field::<c_int>(surface, layout.threadsafe_tile_requests).read() != 0 };
+        let concurrent = threadsafe && count > 3;
+        // Waking workers can cost more than processing a few lightly marked
+        // tiles. For small batches, estimate the queued work before dispatch.
+        #[cfg(feature = "rayon")]
+        let concurrent = concurrent
+            && (count > 8
+                || unsafe {
+                    queue::has_parallel_flush_work(
+                        surface_queue(surface),
+                        slice::from_raw_parts(tiles, count as usize),
+                        layout.tile_size,
+                    )
+                });
         let context = FlushContext { surface, tiles };
         unsafe {
             parallel::for_each(
                 surface,
                 0..=count - 1,
-                threadsafe && count > 3,
+                concurrent,
                 flush_index,
                 ptr::from_ref(&context).cast(),
             )
