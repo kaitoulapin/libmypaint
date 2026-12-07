@@ -6,6 +6,8 @@
 //!
 //! The conversions follow the GIMP colorspace routines used by the C helpers.
 
+use super::geometry::floor_f32;
+
 type Channels = [f32; 3];
 
 #[inline]
@@ -31,6 +33,101 @@ fn extrema([r, g, b]: Channels) -> (f32, f32) {
         if high > b { high } else { b },
         if low < b { low } else { b },
     )
+}
+
+// The HCY helpers use these legacy weights independently of the other color models.
+const HCY_RED: f32 = 0.2162;
+const HCY_GREEN: f32 = 0.7152;
+const HCY_BLUE: f32 = 0.0722;
+
+#[inline]
+fn hue_remainder(hue: f32, fmod: impl Fn(f64, f64) -> f64) -> f32 {
+    if hue.abs() < 1.0 {
+        hue
+    } else {
+        fmod(f64::from(hue), 1.0) as f32
+    }
+}
+
+#[inline]
+pub(crate) fn rgb_to_hcy(rgb: Channels, fmod: impl Fn(f64, f64) -> f64) -> Channels {
+    let [r, g, b] = rgb;
+    let luma = HCY_RED * r + HCY_GREEN * g + HCY_BLUE * b;
+    let (high, low) = extrema(rgb);
+    let delta = high - low;
+    let hue = if low == high {
+        0.0
+    } else if high == r {
+        let hue = (g - b) / delta;
+        if hue < 0.0 { hue + 6.0 } else { hue }
+    } else if high == g {
+        (f64::from((b - r) / delta) + 2.0) as f32
+    } else {
+        (f64::from((r - g) / delta) + 4.0) as f32
+    };
+    let hue = hue_remainder((f64::from(hue) / 6.0) as f32, fmod);
+
+    let chroma = if r == g && g == b {
+        0.0
+    } else {
+        let toward_black = (luma - low) / luma;
+        let toward_white = (high - luma) / (1.0 - luma);
+        if toward_black > toward_white {
+            toward_black
+        } else {
+            toward_white
+        }
+    };
+    [hue, chroma, luma]
+}
+
+#[inline]
+pub(crate) fn hcy_to_rgb(
+    [hue, chroma, luma]: Channels,
+    fmod: impl Fn(f64, f64) -> f64,
+) -> Channels {
+    let hue = hue_remainder((f64::from(hue) - f64::from(floor_f32(hue))) as f32, fmod) * 6.0;
+    let chroma = chroma.clamp(0.0, 1.0);
+    let luma = luma.clamp(0.0, 1.0);
+
+    let (sector, middle, first_luma, middle_luma) = if hue < 1.0 {
+        (0, hue, HCY_RED, HCY_GREEN)
+    } else if hue < 2.0 {
+        (1, 2.0 - hue, HCY_GREEN, HCY_RED)
+    } else if hue < 3.0 {
+        (2, hue - 2.0, HCY_GREEN, HCY_BLUE)
+    } else if hue < 4.0 {
+        (3, 4.0 - hue, HCY_BLUE, HCY_GREEN)
+    } else if hue < 5.0 {
+        (4, hue - 4.0, HCY_BLUE, HCY_RED)
+    } else {
+        (5, 6.0 - hue, HCY_RED, HCY_BLUE)
+    };
+    let unit_luma = first_luma + middle_luma * middle;
+    let (high, mid, low) = if unit_luma >= luma {
+        let amount = luma * chroma;
+        (
+            luma + amount * (1.0 - unit_luma) / unit_luma,
+            luma + amount * (middle - unit_luma) / unit_luma,
+            luma - amount,
+        )
+    } else {
+        let amount = (1.0 - luma) * chroma;
+        (
+            luma + amount,
+            luma + amount * (middle - unit_luma) / (1.0 - unit_luma),
+            luma - amount * unit_luma / (1.0 - unit_luma),
+        )
+    };
+
+    match sector {
+        0 => [high, mid, low],
+        1 => [mid, high, low],
+        2 => [low, high, mid],
+        3 => [low, mid, high],
+        4 => [mid, low, high],
+        _ => [high, low, mid],
+    }
 }
 
 #[inline]

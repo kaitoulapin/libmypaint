@@ -24,6 +24,16 @@ use core::{
 };
 
 #[unsafe(no_mangle)]
+pub extern "C" fn mypaint_brush_new() -> *mut BrushState {
+    mypaint_brush_new_with_buckets(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mypaint_brush_new_with_buckets(bucket_count: c_int) -> *mut BrushState {
+    dynamics::mypaint_brush_alloc(state::COUNT, setting::COUNT, input::COUNT, bucket_count)
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn mypaint_brush_ref(brush: *mut BrushState) {
     unsafe { (*brush).refcount += 1 };
 }

@@ -3,50 +3,23 @@
 
 //! C entry points for canvas color sampling.
 
-use crate::surface::sampling::{self, Pickup, Run, Schedule, Sums};
-use core::{ffi::c_int, slice};
+use super::tiled_surface::mypaint_tiled_surface_layout as layout;
+use crate::surface::sampling::{self, Pickup, Schedule, Sums};
+use core::{ffi::c_int, ptr::NonNull, slice};
 
 unsafe extern "C" {
     fn rand() -> c_int;
 }
 
-// The original ABI passes a sentinel-terminated mask without either buffer length.
-unsafe fn terminated_runs<'a>(
-    mut mask: *const u16,
-    mut rgba: *const u16,
-) -> impl Iterator<Item = Run<'a>> {
-    core::iter::from_fn(move || {
-        loop {
-            if unsafe { *mask } == 0 {
-                let skip = unsafe { *mask.add(1) };
-                if skip == 0 {
-                    return None;
-                }
-                mask = unsafe { mask.add(2) };
-                rgba = unsafe { rgba.add(usize::from(skip)) };
-            } else {
-                let mut length = 1;
-                while unsafe { *mask.add(length) } != 0 {
-                    length += 1;
-                }
-                let weights = unsafe { slice::from_raw_parts(mask, length) };
-                let pixels = unsafe { slice::from_raw_parts(rgba.cast::<[u16; 4]>(), length) };
-                mask = unsafe { mask.add(length) };
-                rgba = unsafe { rgba.add(length * 4) };
-                return Some(Run { weights, pixels });
-            }
-        }
-    })
+struct MaskCursor {
+    mask: *const u16,
+    rgba: *const u16,
 }
 
-// A sentinel mask may use skips that are not whole RGBA pixels.
-#[inline]
-unsafe fn terminated_pixels<Pixel>(
-    mut mask: *const u16,
-    mut rgba: *const u16,
-    mut read: impl FnMut(*const u16) -> Pixel,
-) -> impl Iterator<Item = (u16, Pixel)> {
-    core::iter::from_fn(move || {
+impl MaskCursor {
+    #[inline]
+    unsafe fn next(&mut self, mut include: impl FnMut() -> bool) -> Option<(u16, NonNull<u16>)> {
+        let Self { mut mask, mut rgba } = *self;
         loop {
             let weight = unsafe { *mask };
             if weight == 0 {
@@ -55,14 +28,32 @@ unsafe fn terminated_pixels<Pixel>(
                     return None;
                 }
                 mask = unsafe { mask.add(2) };
+                // The sentinel ABI permits skips that are not whole RGBA pixels.
                 rgba = unsafe { rgba.add(usize::from(skip)) };
             } else {
-                let pixel = read(rgba);
+                let pixel = rgba;
                 mask = unsafe { mask.add(1) };
                 rgba = unsafe { rgba.add(4) };
-                return Some((weight, pixel));
+                if include() {
+                    // Publish the new position once, even after many skipped pixels.
+                    *self = Self { mask, rgba };
+                    return Some((weight, unsafe { NonNull::new_unchecked(pixel.cast_mut()) }));
+                }
             }
         }
+    }
+}
+
+#[inline]
+unsafe fn terminated_pixels<Pixel>(
+    mask: *const u16,
+    rgba: *const u16,
+    mut read: impl FnMut(*const u16) -> Pixel,
+) -> impl Iterator<Item = (u16, Pixel)> {
+    let mut cursor = MaskCursor { mask, rgba };
+    core::iter::from_fn(move || {
+        let (weight, pixel) = unsafe { cursor.next(|| true) }?;
+        Some((weight, read(pixel.as_ptr())))
     })
 }
 
@@ -104,6 +95,20 @@ fn random_schedule(interval: u16, threshold: c_int) -> Schedule<impl FnMut() -> 
     }
 }
 
+// Advance the sentinel mask in one pass. Keeping selection outside the color
+// loop lets one spill of its running totals cover every skipped pixel.
+#[inline(never)]
+unsafe fn next_selected(
+    cursor: &mut MaskCursor,
+    schedule: &mut Schedule<impl FnMut() -> i32>,
+    until_guaranteed: &mut u16,
+) -> Option<(u16, NonNull<u16>)> {
+    let mut until = *until_guaranteed;
+    let next = unsafe { cursor.next(|| schedule.includes(&mut until)) };
+    *until_guaranteed = until;
+    next
+}
+
 unsafe fn sample_legacy(mask: *const u16, rgba: *const u16, output: [*mut f32; 5]) {
     // An empty mask still adds positive zero to each output in ABI order.
     if unsafe { mask.cast::<u32>().read_unaligned() } == 0 {
@@ -140,9 +145,56 @@ pub unsafe extern "C" fn get_color_pixels_legacy(
     unsafe { sample_legacy(mask, rgba, [weight, r, g, b, alpha]) };
 }
 
+#[inline]
+fn random_threshold(rate: f32) -> c_int {
+    let scaled = rate * layout.rand_max as f32;
+    // On x86-64 the C conversion returns INT_MIN when the product is out of
+    // range. In particular, float(RAND_MAX) can round up at a rate of 1.
+    #[cfg(target_arch = "x86_64")]
+    {
+        use core::arch::x86_64::{_mm_cvttss_si32, _mm_set_ss};
+        unsafe { _mm_cvttss_si32(_mm_set_ss(scaled)) }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        scaled as c_int
+    }
+}
+
 /// # Safety
 /// The pointers have the same requirements as for `get_color_pixels_legacy`.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn get_color_pixels_accumulate(
+    mask: *const u16,
+    rgba: *const u16,
+    weight: *mut f32,
+    r: *mut f32,
+    g: *mut f32,
+    b: *mut f32,
+    alpha: *mut f32,
+    paint: f32,
+    interval: u16,
+    random_rate: f32,
+) {
+    if paint < 0.0 {
+        unsafe { get_color_pixels_legacy(mask, rgba, weight, r, g, b, alpha) };
+        return;
+    }
+    let threshold = if interval <= 1 {
+        0
+    } else {
+        random_threshold(random_rate)
+    };
+    unsafe {
+        mypaint_sample_color_terminated(
+            mask, rgba, weight, r, g, b, alpha, paint, interval, threshold,
+        );
+    }
+}
+
+/// # Safety
+/// The pointers have the same requirements as for `get_color_pixels_legacy`.
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_sample_color_terminated(
     mask: *const u16,
     rgba: *const u16,
@@ -172,11 +224,21 @@ pub unsafe extern "C" fn mypaint_sample_color_terminated(
             };
         }
     } else {
-        let runs = unsafe { terminated_runs(mask, rgba) };
-        let schedule = random_schedule(interval, threshold);
+        let mut cursor = MaskCursor { mask, rgba };
+        let mut schedule = random_schedule(interval, threshold);
+        let mut until_guaranteed = 0;
+        let samples = core::iter::from_fn(move || {
+            let (weight, pixel) =
+                unsafe { next_selected(&mut cursor, &mut schedule, &mut until_guaranteed) }?;
+            Some((weight, unsafe { pixel.cast::<[u16; 4]>().as_ref() }))
+        });
         unsafe {
             sample(output, |sums, alias| {
-                sampling::accumulate_random(runs, sums, paint, alias, schedule)
+                if paint == 0.0 {
+                    sampling::accumulate::<true>(samples, sums, paint, alias)
+                } else {
+                    sampling::accumulate::<false>(samples, sums, paint, alias)
+                }
             })
         };
     }

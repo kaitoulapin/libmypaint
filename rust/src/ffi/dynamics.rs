@@ -140,7 +140,7 @@ fn alloc_brush(
     owner
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(target_env = "msvc", unsafe(no_mangle))]
 pub extern "C" fn mypaint_brush_alloc(
     state_count: usize,
     setting_count: usize,

@@ -3,7 +3,6 @@
  * Autotools) alongside the translation unit that includes this file. */
 
 #include "helpers.c"
-#include "brushmodes.c"
 #include "fifo.c"
 #include "operationqueue.c"
 #include "write_ppm.c"

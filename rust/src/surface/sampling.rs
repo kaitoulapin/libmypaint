@@ -216,6 +216,19 @@ pub(crate) struct Schedule<Random> {
     pub next_random: Random,
 }
 
+impl<Random: FnMut() -> i32> Schedule<Random> {
+    #[inline]
+    pub(crate) fn includes(&mut self, until_guaranteed: &mut u16) -> bool {
+        if *until_guaranteed == 0 {
+            *until_guaranteed = self.interval - 1;
+            true
+        } else {
+            *until_guaranteed -= 1;
+            (self.next_random)() < self.threshold
+        }
+    }
+}
+
 const SAMPLE_BATCH: usize = 32;
 
 #[inline(never)]
@@ -230,17 +243,10 @@ fn select_batch(
     let mut position = *cursor;
     let mut until = *until_guaranteed;
     while position < length && count < SAMPLE_BATCH {
-        if until == 0 {
-            until = schedule.interval - 1;
-        } else {
-            until -= 1;
-            if (schedule.next_random)() >= schedule.threshold {
-                position += 1;
-                continue;
-            }
+        if schedule.includes(&mut until) {
+            selected[count] = position;
+            count += 1;
         }
-        selected[count] = position;
-        count += 1;
         position += 1;
     }
     *cursor = position;

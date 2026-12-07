@@ -7,8 +7,7 @@ rule("mypaint.abi")
         if target:is_plat("mingw") then
             target:set("suffixname", "-0")
             if target:name() == "mypaint" then
-                target:add("shflags", "-Wl,--exclude-symbols,mypaint_brush_alloc",
-                    "-Wl,--exclude-symbols,mypaint_tiled_surface_layout",
+                target:add("shflags", "-Wl,--exclude-symbols,mypaint_tiled_surface_layout",
                     "-Wl,--exclude-symbols,mypaint_tiled_warn_symmetry",
                     "-Wl,--exclude-symbols,mypaint_tiled_thread_id",
                     "-Wl,--exclude-symbols,mypaint_tiled_foreach",

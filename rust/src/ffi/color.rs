@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
+use super::geometry::floor_value;
 use crate::brush::color;
 
 unsafe extern "C" {
-    fn floor(value: f64) -> f64;
+    fn fmod(value: f64, divisor: f64) -> f64;
 }
 
 #[inline]
-fn floor_value(value: f64) -> f64 {
-    unsafe { floor(value) }
+fn fmod_value(value: f64, divisor: f64) -> f64 {
+    unsafe { fmod(value, divisor) }
 }
 
 // Read all three inputs before writing any output, as the legacy C symbols
@@ -55,4 +56,18 @@ pub unsafe extern "C" fn hsl_to_rgb_float(h: *mut f32, s: *mut f32, l: *mut f32)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rgb_to_hsl_float(r: *mut f32, g: *mut f32, b: *mut f32) {
     unsafe { convert(r, g, b, color::rgb_to_hsl) };
+}
+
+/// # Safety
+/// Each pointer must address an initialized, writable float and may alias the others.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rgb_to_hcy_float(r: *mut f32, g: *mut f32, b: *mut f32) {
+    unsafe { convert(r, g, b, |rgb| color::rgb_to_hcy(rgb, fmod_value)) };
+}
+
+/// # Safety
+/// Each pointer must address an initialized, writable float and may alias the others.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hcy_to_rgb_float(h: *mut f32, c: *mut f32, y: *mut f32) {
+    unsafe { convert(h, c, y, |hcy| color::hcy_to_rgb(hcy, fmod_value)) };
 }

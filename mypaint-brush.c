@@ -16,9 +16,7 @@
 
 #include <config.h>
 
-#include <stddef.h>
 #include <stdio.h>
-#include <stdlib.h>
 
 #include "mypaint-brush.h"
 
@@ -32,26 +30,11 @@
 #define BRUSH_INTERNAL
 #endif
 
-BRUSH_INTERNAL MyPaintBrush *mypaint_brush_alloc(size_t state_count, size_t setting_count,
-                                                 size_t input_count, int bucket_count);
 BRUSH_INTERNAL int mypaint_preset_load(MyPaintBrush *brush, const char *text, FILE *diagnostics);
 
 #undef BRUSH_INTERNAL
 
 #include "glib/mypaint-brush.c"
-
-MyPaintBrush *
-mypaint_brush_new(void)
-{
-    return mypaint_brush_new_with_buckets(0);
-}
-
-MyPaintBrush *
-mypaint_brush_new_with_buckets(int num_smudge_buckets)
-{
-    return mypaint_brush_alloc(MYPAINT_BRUSH_STATES_COUNT, MYPAINT_BRUSH_SETTINGS_COUNT,
-                               MYPAINT_BRUSH_INPUTS_COUNT, num_smudge_buckets);
-}
 
 gboolean
 mypaint_brush_from_string(MyPaintBrush *brush, const char *text)

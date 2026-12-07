@@ -47,7 +47,6 @@ if HAVE_INTROSPECTION
 
 introspection_sources = \
 	$(MyPaint_introspectable_headers)	\
-	brushmodes.c					\
 	mypaint-brush-settings.c		\
 	operationqueue.c				\
 	fifo.c							\
@@ -94,7 +93,6 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS = \
 
 if PLATFORM_WIN32
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS += \
-    -Wl,--exclude-symbols,mypaint_brush_alloc \
     -Wl,--exclude-symbols,mypaint_tiled_surface_layout \
     -Wl,--exclude-symbols,mypaint_tiled_warn_symmetry \
     -Wl,--exclude-symbols,mypaint_tiled_thread_id \
@@ -115,7 +113,6 @@ nobase_libmypaint_public_HEADERS = \
 	$(MyPaint_introspectable_headers)
 
 LIBMYPAINT_SOURCES = \
-	brushmodes.c					\
 	config.h						\
 	fifo.c							\
 	helpers.c						\

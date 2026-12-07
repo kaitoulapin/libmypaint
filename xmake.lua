@@ -82,7 +82,7 @@ target("mypaint")
     set_kind("$(kind)")
     set_basename("mypaint-2.0")
     add_rules("mypaint.abi", "mypaint.brushsettings", "mypaint.install", "mypaint.rust")
-    add_files("brushmodes.c", "fifo.c", "helpers.c", "operationqueue.c",
+    add_files("fifo.c", "helpers.c", "operationqueue.c",
               "tilemap.c", "mypaint.c", "mypaint-brush.c",
               "mypaint-brush-settings.c", "tiled-surface-abi.c")
     add_configfiles("xmake/config.h.xmake", {filename = "config.h", onlycopy = true})

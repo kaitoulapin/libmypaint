@@ -64,6 +64,39 @@ pub(super) fn radians(degrees: f32) -> f32 {
 }
 
 #[inline]
+pub(crate) fn floor_f32(value: f32) -> f32 {
+    // At 2²³ all f32 values are integral. Below it, adding a same-sign
+    // offset at that magnitude rounds to an integer without a libm call.
+    if value.abs() < INTEGRAL_MAGNITUDE {
+        let offset = INTEGRAL_MAGNITUDE.copysign(value);
+        let nearest = (value + offset) - offset;
+        let lower = nearest - f32::from(u8::from(nearest > value));
+        lower.copysign(value)
+    } else {
+        value
+    }
+}
+
+#[inline]
+pub(crate) fn arithmetic_modulo(value: f32, period: f32, floor: impl Fn(f32) -> f32) -> f32 {
+    // C divides in float, then promotes for floor and the final subtraction.
+    (f64::from(value) - f64::from(period) * f64::from(floor(value / period))) as f32
+}
+
+#[inline]
+pub(crate) fn angular_difference(from: f32, to: f32, floor: impl Fn(f32) -> f32) -> f32 {
+    let delta = arithmetic_modulo((to - from) + 180.0, 360.0, floor) - 180.0;
+    delta
+        + if delta > 180.0 {
+            -360.0
+        } else if delta < -180.0 {
+            360.0
+        } else {
+            0.0
+        }
+}
+
+#[inline]
 fn shift(offset: &mut Point, (sin, cos): (f64, f64), amount: f32) {
     let amount = f64::from(amount);
     offset.x = (f64::from(offset.x) + cos * amount) as f32;
@@ -236,7 +269,7 @@ pub(crate) fn finalize(
 }
 
 // Finite binary32 values at or above this magnitude are already integral.
-pub(super) const INTEGRAL_MAGNITUDE: f32 = 8_388_608.0;
+pub(crate) const INTEGRAL_MAGNITUDE: f32 = 8_388_608.0;
 
 #[inline]
 pub(super) fn nearest_integer(magnitude: f32) -> f32 {
@@ -290,6 +323,23 @@ impl Math for TestMath {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floor_keeps_signed_zero_and_rounds_at_the_integral_cutoff() {
+        for magnitude in [
+            0.0,
+            f32::from_bits(1),
+            0.5,
+            1.25,
+            INTEGRAL_MAGNITUDE.next_down(),
+            INTEGRAL_MAGNITUDE,
+            f32::INFINITY,
+        ] {
+            for value in [magnitude, -magnitude] {
+                assert_eq!(floor_f32(value).to_bits(), value.floor().to_bits());
+            }
+        }
+    }
 
     #[test]
     fn negative_position_jitter_consumes_samples_before_radius_jitter() {
