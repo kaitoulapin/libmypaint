@@ -7,7 +7,7 @@ on:
 jobs:
     linux:
         name: Linux
-        runs-on: ubuntu-22.04
+        runs-on: ubuntu-26.04
         strategy:
             matrix:
                 configureFlags:
@@ -20,7 +20,7 @@ jobs:
                     - configureFlags: "--with-gegl"
                       extraDeps: "libgegl-dev"
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7.0.1
             - run: rustup toolchain install --no-self-update
             - run: cargo fetch --manifest-path rust/Cargo.toml --locked
             - name: "Install dependencies"
