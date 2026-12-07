@@ -26,6 +26,7 @@ mod smudge;
 mod stroke;
 mod surface;
 mod symmetry;
+mod tile_request;
 mod tiled_sampling;
 mod tiled_surface;
 mod tiled_transaction;

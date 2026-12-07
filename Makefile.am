@@ -54,8 +54,6 @@ introspection_sources = \
 	mypaint.c						\
 	helpers.c						\
 	mypaint-brush.c					\
-	mypaint-fixed-tiled-surface.c	\
-	mypaint-tiled-surface.c			\
 	tilemap.c
 
 # CAUTION: some of these need to use the underscored API version string.
@@ -96,15 +94,10 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS = \
 
 if PLATFORM_WIN32
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS += \
-    -Wl,--exclude-symbols,mypaint_composite_dab \
     -Wl,--exclude-symbols,mypaint_brush_alloc \
-    -Wl,--exclude-symbols,mypaint_fixed_alloc \
-    -Wl,--exclude-symbols,mypaint_fixed_drop \
-    -Wl,--exclude-symbols,mypaint_fixed_tile_request_start \
-    -Wl,--exclude-symbols,mypaint_fixed_tile_request_end \
     -Wl,--exclude-symbols,mypaint_tiled_surface_layout \
     -Wl,--exclude-symbols,mypaint_tiled_warn_symmetry \
-    -Wl,--exclude-symbols,mypaint_tiled_init_storage \
+    -Wl,--exclude-symbols,mypaint_tiled_thread_id \
     -Wl,--exclude-symbols,mypaint_tiled_foreach \
     -Wl,--exclude-symbols,mypaint_tiled_pick_accumulate
 endif
@@ -130,8 +123,6 @@ LIBMYPAINT_SOURCES = \
 	mypaint.h						\
 	mypaint-brush.c					\
 	mypaint-brush-settings.c		\
-	mypaint-fixed-tiled-surface.c	\
-	mypaint-tiled-surface.c			\
 	operationqueue.c				\
 	tiled-surface-abi.c			\
 	tilemap.c
@@ -153,7 +144,7 @@ rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.
 	rust/src/ffi/composite.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/fixed_surface.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
 	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/queue.rs rust/src/ffi/rectangle.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs rust/src/ffi/surface.rs rust/src/ffi/symmetry.rs \
-	rust/src/ffi/tiled_sampling.rs rust/src/ffi/tiled_surface.rs rust/src/ffi/tiled_transaction.rs
+	rust/src/ffi/tile_request.rs rust/src/ffi/tiled_sampling.rs rust/src/ffi/tiled_surface.rs rust/src/ffi/tiled_transaction.rs
 
 dist_pkgdata_DATA = COPYING
 rustlicensedir = $(pkgdatadir)/rust-licenses

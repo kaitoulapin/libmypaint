@@ -25,8 +25,8 @@ unsafe extern "C" {
     fn free(allocation: *mut c_void);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_tiled_init_storage(surface: *mut c_void) {
+#[cfg_attr(target_env = "msvc", unsafe(no_mangle))]
+pub(super) unsafe extern "C" fn mypaint_tiled_init_storage(surface: *mut c_void) {
     unsafe {
         let boxes = field::<Rectangle>(surface, layout.default_boxes);
         boxes.write_bytes(0, layout.default_box_count as usize);

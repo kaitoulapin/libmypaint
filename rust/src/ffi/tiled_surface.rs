@@ -1,9 +1,21 @@
-// SPDX-License-Identifier: Apache-2.0 OR MIT
+// SPDX-License-Identifier: ISC AND (Apache-2.0 OR MIT)
+// SPDX-FileCopyrightText: 2007-2014 Martin Renold <martinxyz@gmx.ch> et al.
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-//! Borrow the C surface's queue and scratch arrays for each submission.
+//! Initialize the caller-owned tiled surface and submit work to its queue.
 
-use super::{queue::OperationQueue, symmetry::SymmetryData};
+use super::{
+    queue::OperationQueue,
+    rectangle::Rectangles,
+    surface::{Surface, mypaint_surface_init},
+    symmetry::SymmetryData,
+    tile_request::{RequestCallback, TiledSurfacePrefix},
+    tiled_sampling::get_color,
+    tiled_transaction::{
+        mypaint_tiled_init_storage, mypaint_tiled_surface_begin_atomic,
+        mypaint_tiled_surface_end_atomic,
+    },
+};
 use crate::surface::{
     rectangle::Rectangle,
     submission::{self, DabInput, OperationDataDrawDab},
@@ -22,8 +34,7 @@ pub(super) struct SurfaceLayout {
     pub(super) boxes: usize,
     pub(super) default_boxes: usize,
     pub(super) threadsafe_tile_requests: usize,
-    pub(super) request_start: usize,
-    pub(super) request_end: usize,
+    tile_size_field: usize,
     pub(super) size: usize,
     pub(super) align: usize,
     pub(super) tile_size: c_int,
@@ -40,6 +51,40 @@ unsafe extern "C" {
 #[inline]
 pub(super) unsafe fn field<T>(surface: *mut c_void, offset: usize) -> *mut T {
     unsafe { surface.cast::<u8>().add(offset).cast() }
+}
+
+unsafe extern "C" fn begin_atomic(surface: *mut Surface) {
+    unsafe { mypaint_tiled_surface_begin_atomic(surface.cast()) };
+}
+
+unsafe extern "C" fn end_atomic(surface: *mut Surface, roi: *mut Rectangles) {
+    unsafe { mypaint_tiled_surface_end_atomic(surface.cast(), roi) };
+}
+
+/// # Safety
+/// `surface` must point to writable storage for a C `MyPaintTiledSurface`.
+/// The subclass installs its own destroy and optional PNG callbacks.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_tiled_surface_init(
+    surface: *mut c_void,
+    start: Option<RequestCallback>,
+    end: Option<RequestCallback>,
+) {
+    let prefix = surface.cast::<TiledSurfacePrefix>();
+    let base = unsafe { &raw mut (*prefix).parent };
+    let layout = &mypaint_tiled_surface_layout;
+    unsafe {
+        mypaint_surface_init(base);
+        (*base).draw_dab = Some(draw_dab);
+        (*base).get_color = Some(get_color);
+        (*base).begin_atomic = Some(begin_atomic);
+        (*base).end_atomic = Some(end_atomic);
+        (*prefix).request_start = start;
+        (*prefix).request_end = end;
+        field::<c_int>(surface, layout.tile_size_field).write(layout.tile_size);
+        field::<c_int>(surface, layout.threadsafe_tile_requests).write(0);
+        mypaint_tiled_init_storage(surface);
+    }
 }
 
 #[inline(always)]

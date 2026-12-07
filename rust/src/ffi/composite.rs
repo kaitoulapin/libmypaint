@@ -1,36 +1,16 @@
-// SPDX-License-Identifier: Apache-2.0 OR MIT
+// SPDX-License-Identifier: ISC AND (Apache-2.0 OR MIT)
+// SPDX-FileCopyrightText: 2007-2014 Martin Renold <martinxyz@gmx.ch> et al.
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-use super::{blend::draw_dab_pixels_BlendMode_Color, dab_mask::mypaint_render_dab_mask};
+use super::{
+    blend::draw_dab_pixels_BlendMode_Color,
+    dab_mask::{dab_axis, mypaint_render_dab_mask},
+    tiled_surface::mypaint_tiled_surface_layout as layout,
+};
 use crate::surface::composite::{DabBlend, misses_tile};
 use crate::surface::queue::TileIndex;
 use crate::surface::submission::OperationDataDrawDab;
-use core::{f64::consts::PI, ffi::c_int, num::NonZeroU16, slice};
-#[cfg(not(target_os = "linux"))]
-use {super::geometry::Libm, crate::brush::geometry::Math};
-
-#[cfg(target_os = "linux")]
-unsafe extern "C" {
-    fn sincos(angle: f64, sin: *mut f64, cos: *mut f64);
-}
-
-#[inline]
-fn dab_axis(angle: f32) -> [f32; 2] {
-    if angle == 0.0 {
-        return [1.0, angle];
-    }
-    // Match the original f32 rotation before calling the platform's libm.
-    let radians = f64::from((f64::from(angle / 360.0 * 2.0) * PI) as f32);
-    #[cfg(target_os = "linux")]
-    let (sin, cos) = {
-        let (mut sin, mut cos) = (0.0, 0.0);
-        unsafe { sincos(radians, &mut sin, &mut cos) };
-        (sin, cos)
-    };
-    #[cfg(not(target_os = "linux"))]
-    let (sin, cos) = Libm::sin_cos(radians);
-    [cos as f32, sin as f32]
-}
+use core::{ffi::c_int, num::NonZeroU16, slice};
 
 /// # Safety
 /// The same buffer requirements as for `mypaint_composite_dab` apply.
@@ -49,6 +29,27 @@ pub(super) unsafe fn composite_queued_dab(
 }
 
 /// # Safety
+/// The buffers and operation must meet the requirements of `mypaint_composite_dab`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn process_op(
+    rgba: *mut u16,
+    mask: *mut u16,
+    tx: c_int,
+    ty: c_int,
+    op: *const OperationDataDrawDab,
+) {
+    unsafe {
+        composite_queued_dab(
+            rgba,
+            mask,
+            layout.tile_size,
+            TileIndex { x: tx, y: ty },
+            &*op,
+        )
+    };
+}
+
+/// # Safety
 /// `op` must point to an initialized operation. `mask` must be writable
 /// through the mask terminator. For a nonempty mask, `rgba` must contain
 /// `tile_size * tile_size` initialized RGBA pixels. The tile size must be
@@ -58,8 +59,8 @@ pub(super) unsafe fn composite_queued_dab(
     all(target_arch = "x86_64", target_feature = "sse2"),
     target_feature(enable = "sse2")
 )]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_composite_dab(
+#[cfg_attr(target_env = "msvc", unsafe(no_mangle))]
+unsafe extern "C" fn mypaint_composite_dab(
     rgba: *mut u16,
     mask: *mut u16,
     tile_size: c_int,

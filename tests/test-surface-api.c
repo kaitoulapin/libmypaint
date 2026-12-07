@@ -117,6 +117,78 @@ static void test_subclass(void)
     CHECK(object.destroyed == 1);
 }
 
+typedef struct {
+    MyPaintTiledSurface base;
+    MyPaintTileRequest *active;
+    unsigned started, ended, destroyed;
+    guint16 tile[MYPAINT_TILE_SIZE * MYPAINT_TILE_SIZE * 4];
+} TestTiledSurface;
+
+static void start_tile(MyPaintTiledSurface *surface, MyPaintTileRequest *request)
+{
+    TestTiledSurface *object = (TestTiledSurface *)surface;
+    CHECK(!object->active && !request->context && !request->buffer);
+    object->active = request;
+    request->context = object;
+    request->buffer = object->tile;
+    ++object->started;
+    mypaint_surface_ref(&surface->parent);
+    mypaint_surface_unref(&surface->parent);
+}
+
+static void end_tile(MyPaintTiledSurface *surface, MyPaintTileRequest *request)
+{
+    TestTiledSurface *object = (TestTiledSurface *)surface;
+    CHECK(object->active == request && request->context == object);
+    CHECK(request->buffer == object->tile);
+    object->active = NULL;
+    ++object->ended;
+}
+
+static void destroy_tiled_surface(MyPaintSurface *surface)
+{
+    TestTiledSurface *object = (TestTiledSurface *)surface;
+    CHECK(!object->active);
+    mypaint_tiled_surface_destroy(&object->base);
+    ++object->destroyed;
+}
+
+static void test_tiled_subclass(void)
+{
+    TestTiledSurface object = {0};
+    MyPaintTiledSurface *tiled = &object.base;
+    MyPaintSurface *surface = &tiled->parent;
+    surface->destroy = destroy_tiled_surface;
+    surface->save_png = save;
+    tiled->threadsafe_tile_requests = 1;
+    mypaint_tiled_surface_init(tiled, start_tile, end_tile);
+    CHECK(surface->refcount == 1 && surface->destroy == destroy_tiled_surface);
+    CHECK(surface->save_png == save && !tiled->threadsafe_tile_requests);
+    CHECK(tiled->tile_size == MYPAINT_TILE_SIZE && tiled->operation_queue);
+    CHECK(tiled->bboxes == tiled->default_bboxes && tiled->num_bboxes == NUM_BBOXES_DEFAULT);
+
+    MyPaintTileRequest request;
+    mypaint_tile_request_init(&request, 2, -3, 4, 7);
+    CHECK(request.mipmap_level == 2 && request.tx == -3 && request.ty == 4 && request.readonly == 7);
+    CHECK(!request.buffer && !request.context && (request.thread_id == -1 || request.thread_id == 0));
+    mypaint_tiled_surface_tile_request_start(tiled, &request);
+    mypaint_tiled_surface_tile_request_end(tiled, &request);
+    CHECK(object.started == 1 && object.ended == 1);
+
+    mypaint_surface_begin_atomic(surface);
+    CHECK(mypaint_surface_draw_dab(surface, 18, 22, 2, 0.5f, 0.25f, 0.75f,
+                                  1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0));
+    MyPaintRectangle box;
+    MyPaintRectangles roi = {1, &box};
+    mypaint_surface_end_atomic(surface, &roi);
+    CHECK(object.started == 2 && object.ended == 2 && roi.num_rectangles == 1);
+    CHECK(object.tile[(22 * MYPAINT_TILE_SIZE + 18) * 4 + 3] > 0);
+    CHECK(mypaint_surface_get_alpha(surface, 18, 22, 1) > 0);
+    CHECK(object.started == object.ended && object.started > 2);
+    mypaint_surface_unref(surface);
+    CHECK(object.destroyed == 1);
+}
+
 static void test_rectangles(void)
 {
     MyPaintRectangle rect;
@@ -135,6 +207,7 @@ static void test_rectangles(void)
 int main(void)
 {
     test_subclass();
+    test_tiled_subclass();
     test_rectangles();
     MyPaintFixedTiledSurface *fixed = mypaint_fixed_tiled_surface_new(5, 7);
     CHECK(fixed);

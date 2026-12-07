@@ -22,6 +22,12 @@ typedef struct {
     int mipmap_level;
 } MyPaintTileRequest;
 
+/**
+ * mypaint_tile_request_init:
+ *
+ * Initialize a request for use with mypaint_tiled_surface_tile_request_start()
+ * and mypaint_tiled_surface_tile_request_end().
+ */
 void
 mypaint_tile_request_init(MyPaintTileRequest *data, int level,
                           int tx, int ty, gboolean readonly);
@@ -95,7 +101,21 @@ mypaint_tiled_surface_set_symmetry_state(MyPaintTiledSurface *self, gboolean act
 float
 mypaint_tiled_surface_get_alpha (MyPaintTiledSurface *self, float x, float y, float radius);
 
+/**
+ * mypaint_tiled_surface_tile_request_start:
+ *
+ * Fetch a tile from the underlying tile store into @request's buffer.
+ * Use mypaint_tiled_surface_tile_request_end() with the same request to
+ * complete the transaction.
+ */
 void mypaint_tiled_surface_tile_request_start(MyPaintTiledSurface *self, MyPaintTileRequest *request);
+
+/**
+ * mypaint_tiled_surface_tile_request_end:
+ *
+ * Return the tile to its store using the request passed to
+ * mypaint_tiled_surface_tile_request_start().
+ */
 void mypaint_tiled_surface_tile_request_end(MyPaintTiledSurface *self, MyPaintTileRequest *request);
 
 /**

@@ -9,6 +9,7 @@ use super::{
     dab_mask::mypaint_render_dab_mask,
     queue::{self, OperationQueue},
     sampling::accumulate_pickup,
+    tile_request::TileRequest,
     tiled_surface::{field, mypaint_tiled_surface_layout as layout},
 };
 use crate::surface::{
@@ -23,27 +24,7 @@ use core::{
     mem::MaybeUninit,
 };
 
-#[repr(C)]
-pub(super) struct TileRequest {
-    pub(super) x: c_int,
-    pub(super) y: c_int,
-    readonly: c_int,
-    pub(super) buffer: *mut u16,
-    context: *mut c_void,
-    thread_id: c_int,
-    mipmap_level: c_int,
-}
-
-type RequestCallback = unsafe extern "C" fn(*mut c_void, *mut TileRequest);
-
 unsafe extern "C" {
-    fn mypaint_tile_request_init(
-        request: *mut TileRequest,
-        level: c_int,
-        x: c_int,
-        y: c_int,
-        readonly: c_int,
-    );
     pub(super) fn mypaint_tiled_foreach(
         top: c_int,
         bottom: c_int,
@@ -81,20 +62,14 @@ unsafe fn start(
     openmp: bool,
 ) -> *mut u16 {
     unsafe {
-        if openmp {
-            mypaint_tile_request_init(request, 0, tile.x, tile.y, c_int::from(readonly));
-        } else {
-            request.write(TileRequest {
-                x: tile.x,
-                y: tile.y,
-                readonly: c_int::from(readonly),
-                buffer: core::ptr::null_mut(),
-                context: core::ptr::null_mut(),
-                thread_id: -1,
-                mipmap_level: 0,
-            });
-        }
-        (*field::<RequestCallback>(surface, layout.request_start))(surface, request);
+        request.write(TileRequest::new(
+            0,
+            tile.x,
+            tile.y,
+            c_int::from(readonly),
+            openmp,
+        ));
+        TileRequest::start(surface, request);
         (*request).buffer
     }
 }
@@ -128,7 +103,7 @@ unsafe fn flush_requested_tile(
     // after request-start returns, and release it again before request-end.
     unsafe {
         queue::flush_tile(surface_queue(surface), tile, size, first, rgba, mask);
-        (*field::<RequestCallback>(surface, layout.request_end))(surface, request);
+        TileRequest::end(surface, request);
     }
 }
 
@@ -226,7 +201,7 @@ unsafe fn sample_row<const OPENMP: bool>(pick: &PickContext, y: c_int) {
                 } else {
                     accumulate(context);
                 }
-                (*field::<RequestCallback>(*surface, layout.request_end))(*surface, request);
+                TileRequest::end(*surface, request);
             }
         }
     });

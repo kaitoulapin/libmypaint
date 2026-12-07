@@ -50,12 +50,13 @@ pub(super) type DrawDab = unsafe extern "C" fn(
 /// may embed this as a prefix and leave unused callbacks uninitialized.
 #[repr(C)]
 pub struct Surface {
-    draw_dab: Option<DrawDab>,
-    get_color: Option<GetColor>,
-    begin_atomic: Option<unsafe extern "C" fn(*mut Surface)>,
-    end_atomic: Option<unsafe extern "C" fn(*mut Surface, *mut Rectangles)>,
-    destroy: Option<unsafe extern "C" fn(*mut Surface)>,
-    save_png: Option<unsafe extern "C" fn(*mut Surface, *const c_char, c_int, c_int, c_int, c_int)>,
+    pub(super) draw_dab: Option<DrawDab>,
+    pub(super) get_color: Option<GetColor>,
+    pub(super) begin_atomic: Option<unsafe extern "C" fn(*mut Surface)>,
+    pub(super) end_atomic: Option<unsafe extern "C" fn(*mut Surface, *mut Rectangles)>,
+    pub(super) destroy: Option<unsafe extern "C" fn(*mut Surface)>,
+    pub(super) save_png:
+        Option<unsafe extern "C" fn(*mut Surface, *const c_char, c_int, c_int, c_int, c_int)>,
     refcount: c_int,
 }
 

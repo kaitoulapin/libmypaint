@@ -4,7 +4,6 @@
 
 #include "mypaint-tiled-surface.h"
 
-#include <assert.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -29,15 +28,14 @@ struct SurfaceAlignment {
 MYPAINT_INTERNAL
 const struct {
     size_t symmetry, queue, box_count, dirty_count, boxes, default_boxes;
-    size_t threadsafe_tile_requests, request_start, request_end;
+    size_t threadsafe_tile_requests, tile_size_field;
     size_t size, align;
     int tile_size, rand_max, openmp, default_box_count;
 } mypaint_tiled_surface_layout = {
     offsetof(MyPaintTiledSurface, symmetry_data), offsetof(MyPaintTiledSurface, operation_queue),
     offsetof(MyPaintTiledSurface, num_bboxes), offsetof(MyPaintTiledSurface, num_bboxes_dirtied),
     offsetof(MyPaintTiledSurface, bboxes), offsetof(MyPaintTiledSurface, default_bboxes),
-    offsetof(MyPaintTiledSurface, threadsafe_tile_requests),
-    offsetof(MyPaintTiledSurface, tile_request_start), offsetof(MyPaintTiledSurface, tile_request_end),
+    offsetof(MyPaintTiledSurface, threadsafe_tile_requests), offsetof(MyPaintTiledSurface, tile_size),
     sizeof(MyPaintTiledSurface), offsetof(struct SurfaceAlignment, surface),
     MYPAINT_TILE_SIZE, RAND_MAX,
 #ifdef _OPENMP
@@ -59,55 +57,14 @@ void allocation_failure_warning(int count)
     fprintf(stderr, "Critical: failed to allocate memory for %d transformation matrices!\n", count);
 }
 
-/**
- * mypaint_tiled_surface_tile_request_start:
- *
- * Fetch a tile out from the underlying tile store.
- * When successful, request->data will be set to point to the fetched tile.
- * Consumers must *always* call mypaint_tiled_surface_tile_request_end() with the same
- * request to complete the transaction.
- */
-void mypaint_tiled_surface_tile_request_start(MyPaintTiledSurface *self, MyPaintTileRequest *request)
+MYPAINT_INTERNAL
+int mypaint_tiled_thread_id(void)
 {
-    assert(self->tile_request_start);
-    self->tile_request_start(self, request);
-}
-
-/**
- * mypaint_tiled_surface_tile_request_end:
- *
- * Put a (potentially modified) tile back into the underlying tile store.
- *
- * Consumers must *always* call mypaint_tiled_surface_tile_request_start() with the same
- * request to start the transaction before calling this function.
- */
-void mypaint_tiled_surface_tile_request_end(MyPaintTiledSurface *self, MyPaintTileRequest *request)
-{
-    assert(self->tile_request_end);
-    self->tile_request_end(self, request);
-}
-
-/**
- * mypaint_tile_request_init:
- *
- * Initialize a request for use with mypaint_tiled_surface_tile_request_start()
- * and mypaint_tiled_surface_tile_request_end()
- */
-void
-mypaint_tile_request_init(MyPaintTileRequest *data, int level,
-                          int tx, int ty, gboolean readonly)
-{
-    data->tx = tx;
-    data->ty = ty;
-    data->readonly = readonly;
-    data->buffer = NULL;
-    data->context = NULL;
 #ifdef _OPENMP
-    data->thread_id = omp_get_thread_num();
+    return omp_get_thread_num();
 #else
-    data->thread_id = -1;
+    return -1;
 #endif
-    data->mipmap_level = level;
 }
 
 /* Both calls are synchronous. The Rust caller retains ownership of context. */

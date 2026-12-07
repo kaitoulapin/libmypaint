@@ -84,9 +84,7 @@ target("mypaint")
     add_rules("mypaint.abi", "mypaint.brushsettings", "mypaint.install", "mypaint.rust")
     add_files("brushmodes.c", "fifo.c", "helpers.c", "operationqueue.c",
               "tilemap.c", "mypaint.c", "mypaint-brush.c",
-              "mypaint-brush-settings.c", "mypaint-fixed-tiled-surface.c",
-              "mypaint-tiled-surface.c",
-              "tiled-surface-abi.c")
+              "mypaint-brush-settings.c", "tiled-surface-abi.c")
     add_configfiles("xmake/config.h.xmake", {filename = "config.h", onlycopy = true})
     if not is_plat("windows", "mingw") then
         add_defines("_POSIX_C_SOURCE=200809L")

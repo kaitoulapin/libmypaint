@@ -12,6 +12,4 @@
 #include "mypaint.c"
 #include "mypaint-brush.c"
 #include "mypaint-brush-settings.c"
-#include "mypaint-fixed-tiled-surface.c"
-#include "mypaint-tiled-surface.c"
 #include "tiled-surface-abi.c"

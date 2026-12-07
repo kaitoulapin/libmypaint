@@ -4,10 +4,15 @@
 
 //! The public object points to the C tiled-surface base. The Rust storage
 //! lives immediately before it in the same allocation.
-//! C releases the allocation through the base's destroy callback after the
-//! last tile request ends.
+//! The base's destroy callback releases the allocation after the last tile
+//! request ends.
 
-use super::{tiled_sampling::TileRequest, tiled_surface::mypaint_tiled_surface_layout as parent};
+use super::{
+    surface::Surface,
+    tile_request::TileRequest,
+    tiled_surface::{mypaint_tiled_surface_init, mypaint_tiled_surface_layout as parent},
+    tiled_transaction::mypaint_tiled_surface_destroy,
+};
 use crate::surface::{fixed::FixedCanvas, queue::TileIndex};
 use alloc::alloc::{Layout, alloc, dealloc};
 use core::{
@@ -29,8 +34,8 @@ unsafe fn storage(surface: *mut c_void) -> *mut FixedCanvas {
     unsafe { surface.cast::<FixedCanvas>().sub(1) }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn mypaint_fixed_alloc(width: c_int, height: c_int) -> *mut c_void {
+#[cfg_attr(target_env = "msvc", unsafe(no_mangle))]
+extern "C" fn mypaint_fixed_alloc(width: c_int, height: c_int) -> *mut c_void {
     let Some((layout, base_offset)) = allocation_layout() else {
         return ptr::null_mut();
     };
@@ -48,11 +53,39 @@ pub extern "C" fn mypaint_fixed_alloc(width: c_int, height: c_int) -> *mut c_voi
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn mypaint_fixed_tiled_surface_new(width: c_int, height: c_int) -> *mut c_void {
+    let surface = mypaint_fixed_alloc(width, height);
+    if !surface.is_null() {
+        let base = surface.cast::<Surface>();
+        unsafe {
+            mypaint_tiled_surface_init(
+                surface,
+                Some(mypaint_fixed_tile_request_start),
+                Some(mypaint_fixed_tile_request_end),
+            );
+            (*base).destroy = Some(free_simple_tiledsurf);
+            (*base).save_png = None;
+        }
+    }
+    surface
+}
+
+/// # Safety
+/// `surface` must be a live fixed tiled surface with no active tile requests.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn free_simple_tiledsurf(surface: *mut Surface) {
+    unsafe {
+        mypaint_tiled_surface_destroy(surface.cast());
+        mypaint_fixed_drop(surface.cast());
+    }
+}
+
 /// # Safety
 /// `surface` comes from `mypaint_fixed_alloc`. Its C base has been destroyed
 /// and no tile pointers are in use.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_fixed_drop(surface: *mut c_void) {
+#[cfg_attr(target_env = "msvc", unsafe(no_mangle))]
+unsafe extern "C" fn mypaint_fixed_drop(surface: *mut c_void) {
     // A live surface was allocated using this same layout.
     if let Some((layout, base_offset)) = allocation_layout() {
         unsafe {
@@ -82,8 +115,8 @@ pub unsafe extern "C" fn reset_null_tile(surface: *mut c_void) {
     unsafe { (*storage(surface)).reset_outside() };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_fixed_tile_request_start(
+#[cfg_attr(target_env = "msvc", unsafe(no_mangle))]
+unsafe extern "C" fn mypaint_fixed_tile_request_start(
     surface: *mut c_void,
     request: *mut TileRequest,
 ) {
@@ -96,8 +129,8 @@ pub unsafe extern "C" fn mypaint_fixed_tile_request_start(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_fixed_tile_request_end(
+#[cfg_attr(target_env = "msvc", unsafe(no_mangle))]
+unsafe extern "C" fn mypaint_fixed_tile_request_end(
     surface: *mut c_void,
     request: *mut TileRequest,
 ) {
