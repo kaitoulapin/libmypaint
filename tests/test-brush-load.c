@@ -5,6 +5,7 @@
 
 #include <math.h>
 #include <stddef.h> // For NULL
+#include <string.h>
 
 int
 test_brush_load_succeeds(void *user_data)
@@ -24,6 +25,42 @@ test_brush_load_fails(void *user_data)
     int result = mypaint_brush_from_string(brush, input_json);
     mypaint_brush_unref(brush);
     return ! result;
+}
+
+static int
+test_brush_metadata(void *user_data)
+{
+    MyPaintBrush *brush = mypaint_brush_new();
+    if (!brush) return FALSE;
+    mypaint_brush_from_defaults(brush);
+
+    int passed = TRUE;
+    for (int i = 0; i < MYPAINT_BRUSH_SETTINGS_COUNT; i++) {
+        const MyPaintBrushSetting id = (MyPaintBrushSetting)i;
+        const MyPaintBrushSettingInfo *info = mypaint_brush_setting_info(id);
+        passed &= mypaint_brush_setting_info(id) == info;
+        passed &= mypaint_brush_setting_from_cname(info->cname) == id;
+        passed &= mypaint_brush_setting_info_get_name(info)[0] != '\0';
+        passed &= mypaint_brush_setting_info_get_tooltip(info)[0] != '\0';
+        passed &= mypaint_brush_get_base_value(brush, id) == info->def;
+    }
+    for (int i = 0; i < MYPAINT_BRUSH_INPUTS_COUNT; i++) {
+        const MyPaintBrushInput id = (MyPaintBrushInput)i;
+        const MyPaintBrushInputInfo *info = mypaint_brush_input_info(id);
+        passed &= mypaint_brush_input_info(id) == info;
+        passed &= mypaint_brush_input_from_cname(info->cname) == id;
+        passed &= mypaint_brush_input_info_get_name(info)[0] != '\0';
+        passed &= mypaint_brush_input_info_get_tooltip(info)[0] != '\0';
+    }
+    passed &= mypaint_brush_setting_from_cname("OPAQUE") == (MyPaintBrushSetting)-1;
+    passed &= mypaint_brush_input_from_cname("pressure_extra") == (MyPaintBrushInput)-1;
+    char long_name[256];
+    memset(long_name, 'x', sizeof long_name - 1);
+    long_name[sizeof long_name - 1] = '\0';
+    passed &= mypaint_brush_setting_from_cname(long_name) == (MyPaintBrushSetting)-1;
+    passed &= mypaint_brush_input_from_cname(long_name) == (MyPaintBrushInput)-1;
+    mypaint_brush_unref(brush);
+    return expect_true(passed, "Brush metadata round-trips and agrees with brush defaults");
 }
 
 static int
@@ -131,6 +168,7 @@ int
 main(int argc, char **argv)
 {
     TestCase test_cases[] = {
+        {"/brush/load/metadata", test_brush_metadata, NULL},
         {"/brush/load/preset-overlay", test_preset_overlay, NULL},
         {"/brush/load/invalid-containers", test_invalid_containers, NULL},
         {"/brush/load/legacy-numbers", test_preset_legacy_numbers, NULL},

@@ -7,6 +7,7 @@
 mod allocator;
 mod blend;
 mod brush;
+mod brush_settings;
 mod color;
 mod composite;
 mod dab;

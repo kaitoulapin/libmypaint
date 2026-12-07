@@ -148,7 +148,8 @@ rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.
 	rust/src/surface/pigment.rs rust/src/surface/pigment/fast_pow.rs \
 	rust/src/surface/queue.rs rust/src/surface/rectangle.rs rust/src/surface/sampling.rs rust/src/surface/submission.rs rust/src/surface/symmetry.rs rust/src/surface/transaction.rs \
 	rust/src/rng.rs rust/src/rng/knuth.rs rust/src/rng/xoshiro256_plus.rs \
-	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/brush.rs rust/src/ffi/color.rs \
+	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/brush.rs \
+	rust/src/ffi/brush_settings.rs rust/src/ffi/brush_settings/data.rs rust/src/ffi/color.rs \
 	rust/src/ffi/composite.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/fixed_surface.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
 	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/queue.rs rust/src/ffi/rectangle.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs rust/src/ffi/surface.rs rust/src/ffi/symmetry.rs \

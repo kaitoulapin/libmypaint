@@ -15,7 +15,13 @@ By participating in this project you agree to abide by its terms.
 
 ## libMyPaint specifics
 
-This section will grow :smile:
+After editing `brushsettings.json`, regenerate the Rust indices and C ABI
+metadata tables from the repository root.
+
+```sh
+python3 generate.py --rust-indices > rust/src/brush/indices.rs
+python3 generate.py --rust-metadata > rust/src/ffi/brush_settings/data.rs
+```
 
 
 
