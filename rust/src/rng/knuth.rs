@@ -149,6 +149,19 @@ impl KnuthRng {
         for (dst, &value) in output[..KK].iter_mut().zip(&units) {
             *dst = store(decode(value));
         }
+        if N == KK {
+            // A full window needs no shift. The final KK - LL values use
+            // the first values of the new window for the short lag.
+            let mut next = [0; KK];
+            for i in 0..LL {
+                next[i] = ONE_BITS | add_units(units[i], units[i + KK - LL]);
+            }
+            for i in LL..KK {
+                next[i] = ONE_BITS | add_units(units[i], next[i - LL]);
+            }
+            self.state = next;
+            return;
+        }
         Self::advance_units::<LL>(&mut units);
         Self::advance_units::<{ KK - LL }>(&mut units);
         if N == QUALITY {
