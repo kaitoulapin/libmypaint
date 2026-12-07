@@ -126,7 +126,7 @@ AC_ARG_VAR([RUSTFLAGS], [additional flags for the Rust compiler])
 AC_PATH_PROG([CARGO], [cargo])
 AC_PATH_PROG([RUSTC], [rustc])
 AS_IF([test -z "$CARGO" || test -z "$RUSTC"],
-      [AC_MSG_ERROR([Cargo and rustc from Rust 1.100.1 or later are required to build libmypaint-rust])])
+      [AC_MSG_ERROR([Cargo and rustc from Rust 1.100.1 or later are required to build tippy])])
 
 AC_ARG_ENABLE([legacy-rng],
   [AS_HELP_STRING([--enable-legacy-rng], [use the original Knuth RNG sequence])],
@@ -206,16 +206,16 @@ fi
 PKG_CONFIG_REQUIRES=""
 
 # Compile and link with the actual toolchains, without running target code.
-AC_MSG_CHECKING([whether Cargo can build libmypaint-rust for $RUST_TARGET])
+AC_MSG_CHECKING([whether Cargo can build tippy for $RUST_TARGET])
 rm -rf conftest-rust
 AS_IF([RUSTC="$RUSTC" CARGO_BUILD_BUILD_DIR=conftest-rust \
        "$CARGO" rustc --manifest-path "$srcdir/rust/Cargo.toml" --locked --offline \
        --target-dir conftest-rust --target "$RUST_TARGET" --profile "$RUST_PROFILE" --lib $RNG_CARGO_FLAGS \
        -- -Crelocation-model=pic $RUST_ALIGNMENT_FLAGS --emit=obj >&AS_MESSAGE_LOG_FD 2>&1], [], [
-  AC_MSG_FAILURE([libmypaint-rust requires Rust 1.100.1 or later with the $RUST_TARGET target libraries and the locked Cargo dependencies. Run cargo fetch --manifest-path rust/Cargo.toml --locked from the source directory])
+  AC_MSG_FAILURE([tippy requires Rust 1.100.1 or later with the $RUST_TARGET target libraries and the locked Cargo dependencies. Run cargo fetch --manifest-path rust/Cargo.toml --locked from the source directory])
 ])
-rust_object=`find conftest-rust -type f -name 'libmypaint_rust-*.o'`
-AS_IF([test -f "$rust_object"], [], [AC_MSG_FAILURE([expected one libmypaint-rust object from Cargo])])
+rust_object=`find conftest-rust -type f -name 'tippy-*.o'`
+AS_IF([test -f "$rust_object"], [], [AC_MSG_FAILURE([expected one tippy object from Cargo])])
 save_LIBS=$LIBS
 LIBS="$rust_object $LIBS"
 AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include "$srcdir/tiled-surface-abi.c"

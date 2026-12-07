@@ -52,14 +52,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "libmypaint-rust"
-version = "0.1.0"
-dependencies = [
- "jsontape",
- "serde_json",
-]
-
-[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -136,6 +128,14 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tippy"
+version = "0.1.0"
+dependencies = [
+ "jsontape",
+ "serde_json",
 ]
 
 [[package]]

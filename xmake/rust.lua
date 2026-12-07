@@ -27,7 +27,7 @@ rule("mypaint.rust")
             -- Match the entry and loop alignment of the Autotools release build.
             table.join2(args, "-Cllvm-args=--align-all-functions=6", "-Cllvm-args=--align-loops=32")
         end
-        batchcmds:show_progress(opt.progress, "compiling libmypaint-rust for %s", triple)
+        batchcmds:show_progress(opt.progress, "compiling tippy for %s", triple)
         batchcmds:mkdir(path.directory(obj))
         batchcmds:rm(scratch)
         batchcmds:vrunv(cargo.program, args, {envs = {RUSTC = rustc.program, CARGO_BUILD_BUILD_DIR = scratch}})
@@ -36,7 +36,7 @@ rule("mypaint.rust")
             local objects = os.files(pattern)
             assert(#objects == 1, "expected one Cargo object matching " .. pattern)
             os.mv(objects[1], destination)
-        end, {path.join(scratch, "**", "libmypaint_rust-*.o"), obj})
+        end, {path.join(scratch, "**", "tippy-*.o"), obj})
         batchcmds:rm(scratch)
         batchcmds:add_depfiles("rust-toolchain.toml", manifest, path.join("rust", "Cargo.lock"),
                               table.unpack(os.files(path.join("rust", "src", "**.rs"))))

@@ -77,7 +77,7 @@ object to the C linker.
 
 ### Internal Rust package
 
-The `libmypaint-rust` Cargo package lives in [rust/](rust/). Source files are
+The `tippy` Cargo package lives in [rust/](rust/). Source files are
 grouped by responsibility under `rust/src/`.
 
 - `brush/` implements brush settings and mapping evaluation.
