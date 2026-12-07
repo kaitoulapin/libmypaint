@@ -6,24 +6,19 @@
 
 use super::{
     queue::{self, OperationQueue},
+    rectangle::{Rectangles, write_roi},
     symmetry::{self, SymmetryData, SymmetryState},
     tiled_sampling::{mypaint_tiled_foreach, process_tile, surface_queue},
-    tiled_surface::{field, mypaint_tiled_surface_layout as layout, write_roi},
+    tiled_surface::{field, mypaint_tiled_surface_layout as layout},
 };
 use crate::surface::{
-    queue::TileIndex, submission::Rectangle, symmetry::Kind, transaction::expanded_box_capacity,
+    queue::TileIndex, rectangle::Rectangle, symmetry::Kind, transaction::expanded_box_capacity,
 };
 use core::{
     alloc::Layout,
     ffi::{c_int, c_void},
     ptr, slice,
 };
-
-#[repr(C)]
-pub struct Rectangles {
-    count: c_int,
-    rectangles: *mut Rectangle,
-}
 
 unsafe extern "C" {
     fn calloc(count: usize, size: usize) -> *mut c_void;

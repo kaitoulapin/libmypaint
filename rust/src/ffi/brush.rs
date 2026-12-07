@@ -5,11 +5,11 @@
 //! Public C brush methods on the Rust-owned brush.
 
 use super::{
-    dab::{self, DrawDab},
+    dab,
     dynamics::{self, BrushState},
     geometry::Libm,
     preset, stroke,
-    tiled_surface::{field, mypaint_tiled_surface_layout},
+    surface::{draw_callback, mypaint_surface_get_color},
 };
 use crate::brush::{
     dab::BUCKET_WORDS,
@@ -22,25 +22,6 @@ use core::{
     ffi::{c_int, c_void},
     ptr,
 };
-
-unsafe extern "C" {
-    fn mypaint_surface_get_color(
-        surface: *mut c_void,
-        x: f32,
-        y: f32,
-        radius: f32,
-        r: *mut f32,
-        g: *mut f32,
-        b: *mut f32,
-        a: *mut f32,
-        paint: f32,
-    );
-}
-
-#[inline]
-unsafe fn draw_callback(surface: *mut c_void) -> *const Option<DrawDab> {
-    unsafe { field(surface, mypaint_tiled_surface_layout.draw_dab) }
-}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mypaint_brush_ref(brush: *mut BrushState) {

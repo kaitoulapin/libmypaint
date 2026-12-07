@@ -1,7 +1,7 @@
 
 #if MYPAINT_CONFIG_USE_GLIB
 
-#include <glib-object.h>
+#include "mypaint-surface-boxed.h"
 
 static gpointer
 copy_brush(gpointer brush)
@@ -35,8 +35,8 @@ mypaint_surface_get_type (void)
 
     if (!type) {
         type = g_boxed_type_register_static("MyPaintSurface",
-                                            (GBoxedCopyFunc) mypaint_surface_ref,
-                                            (GBoxedFreeFunc) mypaint_surface_unref);
+                                            mypaint_boxed_surface_copy,
+                                            mypaint_boxed_surface_free);
     }
 
     return type;
@@ -49,11 +49,17 @@ mypaint_fixed_tiled_surface_get_type (void)
 
     if (!type) {
         type = g_boxed_type_register_static("MyPaintFixedTiledSurface",
-                                            (GBoxedCopyFunc) mypaint_surface_ref,
-                                            (GBoxedFreeFunc) mypaint_surface_unref);
+                                            mypaint_boxed_surface_copy,
+                                            mypaint_boxed_surface_free);
     }
 
     return type;
+}
+
+static gpointer
+copy_rectangle(gpointer rectangle)
+{
+    return mypaint_rectangle_copy(rectangle);
 }
 
 GType
@@ -63,8 +69,8 @@ mypaint_rectangle_get_type(void)
 
     if (!type) {
         type = g_boxed_type_register_static("MyPaintRectangle",
-                                            (GBoxedCopyFunc) mypaint_rectangle_copy,
-                                            (GBoxedFreeFunc) free);
+                                            copy_rectangle,
+                                            free);
     }
 
     return type;

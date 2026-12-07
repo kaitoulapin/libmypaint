@@ -32,6 +32,7 @@ mypaint_fixed_tiled_surface_new(int width, int height)
     MyPaintTiledSurface *base = (MyPaintTiledSurface *)self;
     mypaint_tiled_surface_init(base, mypaint_fixed_tile_request_start, mypaint_fixed_tile_request_end);
     base->parent.destroy = free_simple_tiledsurf;
+    base->parent.save_png = NULL;
     return self;
 }
 

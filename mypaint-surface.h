@@ -107,10 +107,34 @@ mypaint_surface_save_png(MyPaintSurface *self, const char *path, int x, int y, i
 
 void mypaint_surface_begin_atomic(MyPaintSurface *self);
 
+/**
+ * mypaint_surface_end_atomic:
+ * @roi: (out) (allow-none) (transfer none): Invalidated rectangles will be stored here.
+ * The value of roi->num_rectangles must be at least 1, and roi->rectangles must point to
+ * sufficient accessible memory to contain n = roi->num_rectangles of MyPaintRectangle structs.
+ *
+ * Returns: s
+ */
 void mypaint_surface_end_atomic(MyPaintSurface *self, MyPaintRectangles *roi);
 
+/**
+ * mypaint_surface_init: (skip)
+ *
+ * Initialize the surface. The reference count will be set to 1.
+ * Note: Only intended to be called from subclasses of #MyPaintSurface
+ **/
 void mypaint_surface_init(MyPaintSurface *self);
+/**
+ * mypaint_surface_ref: (skip)
+ *
+ * Increase the reference count.
+ **/
 void mypaint_surface_ref(MyPaintSurface *self);
+/**
+ * mypaint_surface_unref: (skip)
+ *
+ * Decrease the reference count.
+ **/
 void mypaint_surface_unref(MyPaintSurface *self);
 
 G_END_DECLS

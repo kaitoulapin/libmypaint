@@ -4,10 +4,13 @@
 //! Borrow the C surface's queue and scratch arrays for each submission.
 
 use super::{queue::OperationQueue, symmetry::SymmetryData};
-use crate::surface::submission::{self, DabInput, OperationDataDrawDab, Rectangle};
+use crate::surface::{
+    rectangle::Rectangle,
+    submission::{self, DabInput, OperationDataDrawDab},
+};
 use core::{
     ffi::{c_int, c_void},
-    ptr, slice,
+    slice,
 };
 
 #[repr(C)]
@@ -23,7 +26,6 @@ pub(super) struct SurfaceLayout {
     pub(super) request_end: usize,
     pub(super) size: usize,
     pub(super) align: usize,
-    pub(super) draw_dab: usize,
     pub(super) tile_size: c_int,
     pub(super) rand_max: c_int,
     pub(super) openmp: c_int,
@@ -198,24 +200,4 @@ unsafe fn submit_symmetry(
             );
         },
     ) as c_int
-}
-
-/// # Safety
-/// Positive counts require disjoint arrays of the stated lengths. The source
-/// is initialized; destination slots are initialized before they are read.
-pub(super) unsafe fn write_roi(
-    dirty: *const Rectangle,
-    num_dirty: c_int,
-    output: *mut Rectangle,
-    capacity: c_int,
-) -> c_int {
-    let count = num_dirty.min(capacity);
-    if count <= 0 {
-        return 0;
-    }
-    let dirty = unsafe { slice::from_raw_parts(dirty, num_dirty as usize) };
-    unsafe { ptr::write_bytes(output, 0, count as usize) };
-    let output = unsafe { slice::from_raw_parts_mut(output, count as usize) };
-    submission::write_roi(dirty, output);
-    count
 }

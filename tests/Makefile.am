@@ -9,7 +9,8 @@ TESTS = \
 	test-details				\
 	test-fixed-tiled-surface	\
 	test-mapping			\
-	test-rng
+	test-rng\
+	test-surface-api
 
 EXTRA_PROGRAMS = $(TESTS)
 
@@ -46,6 +47,7 @@ LDADD = \
 	$(top_builddir)/libmypaint-@LIBMYPAINT_API_PLATFORM_VERSION@.la
 
 test_brush_persistence_LDADD = $(LDADD) $(GLIB_LIBS)
+test_surface_api_LDADD = $(LDADD) $(GLIB_LIBS)
 
 EXTRA_DIST = \
 	brushes/bulk.myb			\

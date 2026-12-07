@@ -4,9 +4,12 @@
 
 //! Run brush events and release Rust borrows before invoking surface callbacks.
 
-use super::dab::{DrawDab, GetColor, mypaint_draw_brush_dab};
 use super::dynamics::BrushState;
 use super::geometry::Libm;
+use super::{
+    dab::mypaint_draw_brush_dab,
+    surface::{DrawDab, GetColor},
+};
 use crate::brush::dynamics::CursorEvent;
 use crate::brush::geometry::Point;
 use crate::brush::indices::state;

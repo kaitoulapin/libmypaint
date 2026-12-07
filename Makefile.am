@@ -49,11 +49,9 @@ introspection_sources = \
 	$(MyPaint_introspectable_headers)	\
 	brushmodes.c					\
 	mypaint-brush-settings.c		\
-	mypaint-rectangle.c				\
 	operationqueue.c				\
 	fifo.c							\
 	mypaint.c						\
-	mypaint-surface.c				\
 	helpers.c						\
 	mypaint-brush.c					\
 	mypaint-fixed-tiled-surface.c	\
@@ -133,8 +131,6 @@ LIBMYPAINT_SOURCES = \
 	mypaint-brush.c					\
 	mypaint-brush-settings.c		\
 	mypaint-fixed-tiled-surface.c	\
-	mypaint-rectangle.c				\
-	mypaint-surface.c				\
 	mypaint-tiled-surface.c			\
 	operationqueue.c				\
 	tiled-surface-abi.c			\
@@ -150,12 +146,12 @@ rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.
 	rust/src/brush/stroke.rs \
 	rust/src/surface.rs rust/src/surface/blend.rs rust/src/surface/composite.rs rust/src/surface/dab_mask.rs rust/src/surface/fixed.rs \
 	rust/src/surface/pigment.rs rust/src/surface/pigment/fast_pow.rs \
-	rust/src/surface/queue.rs rust/src/surface/sampling.rs rust/src/surface/submission.rs rust/src/surface/symmetry.rs rust/src/surface/transaction.rs \
+	rust/src/surface/queue.rs rust/src/surface/rectangle.rs rust/src/surface/sampling.rs rust/src/surface/submission.rs rust/src/surface/symmetry.rs rust/src/surface/transaction.rs \
 	rust/src/rng.rs rust/src/rng/knuth.rs rust/src/rng/xoshiro256_plus.rs \
 	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/brush.rs rust/src/ffi/color.rs \
 	rust/src/ffi/composite.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/fixed_surface.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
-	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/queue.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs rust/src/ffi/symmetry.rs \
+	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/queue.rs rust/src/ffi/rectangle.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs rust/src/ffi/surface.rs rust/src/ffi/symmetry.rs \
 	rust/src/ffi/tiled_sampling.rs rust/src/ffi/tiled_surface.rs rust/src/ffi/tiled_transaction.rs
 
 dist_pkgdata_DATA = COPYING
@@ -219,7 +215,8 @@ EXTRA_DIST = \
 	rng-double.h					\
 	tiled-surface-private.h			\
 	tilemap.h						\
-	glib/mypaint-brush.c
+	glib/mypaint-brush.c \
+	glib/mypaint-surface-boxed.h
 
 if HAVE_I18N
 PODIRS = po

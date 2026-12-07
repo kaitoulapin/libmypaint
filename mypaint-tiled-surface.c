@@ -88,19 +88,6 @@ process_op(uint16_t *rgba_p, uint16_t *mask,
     mypaint_composite_dab(rgba_p, mask, MYPAINT_TILE_SIZE, op, x, y);
 }
 
-/* The historical export accepts a dab with only its geometry initialized. */
-void
-update_dirty_bbox(MyPaintRectangle *bbox, OperationDataDrawDab *op)
-{
-    const float fringe = op->radius + 1.0f;
-    const int x = floor(op->x - fringe);
-    const int y = floor(op->y - fringe);
-    const int right = floor(op->x + fringe);
-    const int bottom = floor(op->y + fringe);
-    mypaint_rectangle_expand_to_include_point(bbox, x, y);
-    mypaint_rectangle_expand_to_include_point(bbox, right, bottom);
-}
-
 int draw_dab(MyPaintSurface *surface, float x, float y, float radius,
              float color_r, float color_g, float color_b,
              float opaque, float hardness, float softness, float color_a,

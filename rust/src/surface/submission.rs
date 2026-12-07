@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2012 Jon Nordby <jononor@gmail.com>
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
-//! Prepare dabs for the tile queues and accumulate the affected rectangles.
+//! Prepare dabs for the tile queues and calculate their affected tiles.
 
 use super::queue::TileIndex;
 
@@ -88,7 +88,7 @@ impl OperationDataDrawDab {
 }
 
 #[inline]
-pub(super) fn pixel_bounds([x, y]: [f32; 2], radius: f32) -> [TileIndex; 2] {
+pub(crate) fn pixel_bounds([x, y]: [f32; 2], radius: f32) -> [TileIndex; 2] {
     let fringe = radius + 1.0;
     let corner = |offset| TileIndex {
         x: floor_pixel(x + offset),
@@ -118,67 +118,7 @@ pub(crate) fn tile_bounds(pixels: [TileIndex; 2], tile_size: i32) -> [TileIndex;
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Rectangle {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-}
-
-impl Rectangle {
-    #[inline]
-    pub(crate) fn include_bounds(&mut self, [min, max]: [TileIndex; 2]) {
-        if self.width == 0 {
-            *self = Self {
-                x: min.x,
-                y: min.y,
-                width: max.x.wrapping_sub(min.x).wrapping_add(1),
-                height: max.y.wrapping_sub(min.y).wrapping_add(1),
-            };
-            return;
-        }
-        let right = self.x.wrapping_add(self.width.wrapping_sub(1)).max(max.x);
-        let bottom = self.y.wrapping_add(self.height.wrapping_sub(1)).max(max.y);
-        self.x = self.x.min(min.x);
-        self.y = self.y.min(min.y);
-        self.width = right.wrapping_sub(self.x).wrapping_add(1);
-        self.height = bottom.wrapping_sub(self.y).wrapping_add(1);
-    }
-
-    fn include_rectangle(&mut self, other: &Self) {
-        let left = other.x;
-        let top = other.y;
-        let right = left.wrapping_add(other.width.wrapping_sub(1));
-        let bottom = top.wrapping_add(other.height.wrapping_sub(1));
-        // An empty source has an inverted edge in the legacy rectangle merge.
-        self.include_bounds([
-            TileIndex {
-                x: left.min(right),
-                y: top.min(bottom),
-            },
-            TileIndex {
-                x: left.max(right),
-                y: top.max(bottom),
-            },
-        ]);
-    }
-}
-
 #[inline]
 pub(crate) fn round_index(value: f32) -> usize {
     (f64::from(value) + 0.5) as usize
-}
-
-/// Caller passes exactly the initialized output slots it intends to overwrite.
-pub(crate) fn write_roi(dirty: &[Rectangle], output: &mut [Rectangle]) {
-    if output.is_empty() {
-        return;
-    }
-    let per_slot = (dirty.len() as f32 / output.len() as f32).max(1.0);
-    let last = output.len() - 1;
-    for (i, rect) in dirty.iter().enumerate() {
-        output[round_index(i as f32 / per_slot).min(last)].include_rectangle(rect);
-    }
 }

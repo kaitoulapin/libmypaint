@@ -4,7 +4,11 @@
 //! Connect dab preparation and sampling to the public C surface callbacks.
 
 use super::smudge::power;
-use super::{dynamics::BrushState, geometry::Libm};
+use super::{
+    dynamics::BrushState,
+    geometry::Libm,
+    surface::{DrawDab, GetColor},
+};
 use crate::brush::dab::{self, BUCKET_WORDS, BucketSlot, DabState, DrawArguments};
 use crate::brush::geometry::{self, Math, Point};
 use crate::brush::indices::{setting, state};
@@ -14,18 +18,6 @@ use core::{
     mem::MaybeUninit,
     ptr, slice,
 };
-
-pub(super) type GetColor = unsafe extern "C" fn(
-    surface: *mut c_void,
-    x: f32,
-    y: f32,
-    radius: f32,
-    r: *mut f32,
-    g: *mut f32,
-    b: *mut f32,
-    alpha: *mut f32,
-    paint: f32,
-);
 
 #[inline]
 unsafe fn sample_color(
@@ -52,27 +44,6 @@ unsafe fn sample_color(
         sample.assume_init()
     }
 }
-
-pub(super) type DrawDab = unsafe extern "C" fn(
-    surface: *mut c_void,
-    x: f32,
-    y: f32,
-    radius: f32,
-    r: f32,
-    g: f32,
-    b: f32,
-    opacity: f32,
-    hardness: f32,
-    softness: f32,
-    eraser_alpha: f32,
-    ratio: f32,
-    angle: f32,
-    lock_alpha: f32,
-    colorize: f32,
-    posterize: f32,
-    posterize_num: f32,
-    paint: f32,
-) -> c_int;
 
 impl dab::Math for Libm {
     #[inline]
