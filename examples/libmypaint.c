@@ -9,6 +9,6 @@
 #include "tilemap.c"
 
 #include "mypaint.c"
-#include "mypaint-brush.c"
+#include "glib/mypaint-brush.c"
 #include "mypaint-brush-settings.c"
 #include "tiled-surface-abi.c"

@@ -83,16 +83,20 @@ target("mypaint")
     set_basename("mypaint-2.0")
     add_rules("mypaint.abi", "mypaint.brushsettings", "mypaint.install", "mypaint.rust")
     add_files("fifo.c", "helpers.c", "operationqueue.c",
-              "tilemap.c", "mypaint.c", "mypaint-brush.c",
+              "tilemap.c", "mypaint.c",
               "mypaint-brush-settings.c", "tiled-surface-abi.c")
     add_configfiles("xmake/config.h.xmake", {filename = "config.h", onlycopy = true})
     if not is_plat("windows", "mingw") then
         add_defines("_POSIX_C_SOURCE=200809L")
         add_syslinks("m", {public = is_kind("static")})
     elseif is_plat("windows") and is_kind("shared") then
-        add_rules("utils.symbols.export_all")
+        add_rules("utils.symbols.export_all", {export_filter = function (symbol)
+            return not symbol:startswith("__") and symbol ~= "mypaint_preset_stderr"
+        end})
     end
     if with_glib then
+        add_files("glib/mypaint-brush.c")
+        add_includedirs(".")
         add_defines("MYPAINT_CONFIG_USE_GLIB=1", {public = true})
         add_packages("glib", {public = true})
     end

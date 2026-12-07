@@ -1,6 +1,10 @@
+#include <config.h>
 
 #if MYPAINT_CONFIG_USE_GLIB
 
+#include <stdlib.h>
+#include "../mypaint-brush.h"
+#include "mypaint-brush.h"
 #include "mypaint-surface-boxed.h"
 
 static gpointer

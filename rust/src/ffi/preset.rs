@@ -12,6 +12,7 @@ use core::ffi::{CStr, c_char, c_int, c_longlong, c_void};
 use core::ptr;
 
 unsafe extern "C" {
+    fn mypaint_preset_stderr() -> *mut c_void;
     fn strtoll(text: *const c_char, end: *mut *mut c_char, base: c_int) -> c_longlong;
     fn strtod(text: *const c_char, end: *mut *mut c_char) -> f64;
     fn fprintf(stream: *mut c_void, format: *const c_char, ...) -> c_int;
@@ -129,7 +130,21 @@ fn report(stderr: *mut c_void, problem: Problem<'_>) {
     }
 }
 
+/// Load a preset into the brush and write diagnostics to the C runtime's stderr.
+///
+/// # Safety
+/// `owner` must point to a live, exclusively accessible brush. If non-null,
+/// `text` must be a readable, NUL-terminated string for the duration of the call.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn mypaint_brush_from_string(
+    owner: *mut BrushState,
+    text: *const c_char,
+) -> c_int {
+    unsafe { mypaint_preset_load(owner, text, mypaint_preset_stderr()) }
+}
+
+// Windows DLLs also exported the loader taking an explicit diagnostics stream.
+#[cfg_attr(windows, unsafe(no_mangle))]
 pub unsafe extern "C" fn mypaint_preset_load(
     owner: *mut BrushState,
     text: *const c_char,

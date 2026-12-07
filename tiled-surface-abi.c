@@ -46,6 +46,13 @@ const struct {
     NUM_BBOXES_DEFAULT
 };
 
+/* The platform's C runtime may define stderr as a macro. */
+MYPAINT_INTERNAL
+FILE *mypaint_preset_stderr(void)
+{
+    return stderr;
+}
+
 MYPAINT_INTERNAL
 void mypaint_tiled_warn_symmetry(int type)
 {

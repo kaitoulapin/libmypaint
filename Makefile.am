@@ -52,7 +52,7 @@ introspection_sources = \
 	fifo.c							\
 	mypaint.c						\
 	helpers.c						\
-	mypaint-brush.c					\
+	glib/mypaint-brush.c			\
 	tilemap.c
 
 # CAUTION: some of these need to use the underscored API version string.
@@ -93,6 +93,7 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS = \
 
 if PLATFORM_WIN32
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS += \
+    -Wl,--exclude-symbols,mypaint_preset_stderr \
     -Wl,--exclude-symbols,mypaint_tiled_surface_layout \
     -Wl,--exclude-symbols,mypaint_tiled_warn_symmetry \
     -Wl,--exclude-symbols,mypaint_tiled_thread_id \
@@ -118,11 +119,14 @@ LIBMYPAINT_SOURCES = \
 	helpers.c						\
 	mypaint.c						\
 	mypaint.h						\
-	mypaint-brush.c					\
 	mypaint-brush-settings.c		\
 	operationqueue.c				\
 	tiled-surface-abi.c			\
 	tilemap.c
+
+if WITH_GLIB
+LIBMYPAINT_SOURCES += glib/mypaint-brush.c
+endif
 
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_SOURCES = $(libmypaint_public_HEADERS) $(LIBMYPAINT_SOURCES)
 libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LIBADD = rust-ffi.lo
@@ -204,7 +208,6 @@ EXTRA_DIST = \
 	rng-double.h					\
 	tiled-surface-private.h			\
 	tilemap.h						\
-	glib/mypaint-brush.c \
 	glib/mypaint-surface-boxed.h
 
 if HAVE_I18N
