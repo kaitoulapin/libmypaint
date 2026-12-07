@@ -85,8 +85,8 @@ target("mypaint")
     add_files("brushmodes.c", "fifo.c", "helpers.c", "operationqueue.c",
               "tilemap.c", "mypaint.c", "mypaint-brush.c",
               "mypaint-brush-settings.c", "mypaint-fixed-tiled-surface.c",
-              "mypaint-matrix.c", "mypaint-rectangle.c",
-              "mypaint-surface.c", "mypaint-symmetry.c", "mypaint-tiled-surface.c",
+              "mypaint-rectangle.c",
+              "mypaint-surface.c", "mypaint-tiled-surface.c",
               "tiled-surface-abi.c")
     add_configfiles("xmake/config.h.xmake", {filename = "config.h", onlycopy = true})
     if not is_plat("windows", "mingw") then

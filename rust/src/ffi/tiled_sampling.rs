@@ -44,7 +44,7 @@ unsafe extern "C" {
         y: c_int,
         readonly: c_int,
     );
-    fn mypaint_tiled_pick_rows(
+    pub(super) fn mypaint_tiled_foreach(
         top: c_int,
         bottom: c_int,
         parallel: c_int,
@@ -105,7 +105,7 @@ fn warn_missing_tile() {
 }
 
 #[inline]
-unsafe fn surface_queue(surface: *mut c_void) -> *mut OperationQueue {
+pub(super) unsafe fn surface_queue(surface: *mut c_void) -> *mut OperationQueue {
     unsafe { *field::<*mut OperationQueue>(surface, layout.queue) }
 }
 
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn get_color(
         // Preserve the original threshold and inactive OpenMP region.
         let tiles = (i64::from(max.x) - i64::from(min.x)) * (i64::from(max.y) - i64::from(min.y));
         unsafe {
-            mypaint_tiled_pick_rows(
+            mypaint_tiled_foreach(
                 min.y,
                 max.y,
                 c_int::from(threadsafe && tiles > 3),

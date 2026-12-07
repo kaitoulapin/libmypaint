@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: ISC AND (Apache-2.0 OR MIT)
 // SPDX-FileCopyrightText: 2008 Martin Renold <martinxyz@gmx.ch>
 // SPDX-FileCopyrightText: 2012 Jon Nordby <jononor@gmail.com>
+// SPDX-FileCopyrightText: 2017-2019 The MyPaint Team
 // SPDX-FileCopyrightText: 2026 libmypaint contributors
 
 #include "mypaint-tiled-surface.h"
@@ -29,23 +30,25 @@ struct SurfaceAlignment {
 
 MYPAINT_INTERNAL
 const struct {
-    size_t symmetry, queue, box_count, dirty_count, boxes;
+    size_t symmetry, queue, box_count, dirty_count, boxes, default_boxes;
     size_t threadsafe_tile_requests, request_start, request_end;
     size_t size, align, draw_dab;
-    int tile_size, rand_max, openmp;
+    int tile_size, rand_max, openmp, default_box_count;
 } mypaint_tiled_surface_layout = {
     offsetof(MyPaintTiledSurface, symmetry_data), offsetof(MyPaintTiledSurface, operation_queue),
     offsetof(MyPaintTiledSurface, num_bboxes), offsetof(MyPaintTiledSurface, num_bboxes_dirtied),
-    offsetof(MyPaintTiledSurface, bboxes), offsetof(MyPaintTiledSurface, threadsafe_tile_requests),
+    offsetof(MyPaintTiledSurface, bboxes), offsetof(MyPaintTiledSurface, default_bboxes),
+    offsetof(MyPaintTiledSurface, threadsafe_tile_requests),
     offsetof(MyPaintTiledSurface, tile_request_start), offsetof(MyPaintTiledSurface, tile_request_end),
     sizeof(MyPaintTiledSurface), offsetof(struct SurfaceAlignment, surface),
     offsetof(MyPaintSurface, draw_dab),
     MYPAINT_TILE_SIZE, RAND_MAX,
 #ifdef _OPENMP
-    1
+    1,
 #else
-    0
+    0,
 #endif
+    NUM_BBOXES_DEFAULT
 };
 
 void
@@ -64,6 +67,11 @@ MYPAINT_INTERNAL
 void mypaint_tiled_warn_symmetry(int type)
 {
     fprintf(stderr, "Warning: Unhandled symmetry type: %d\n", type);
+}
+
+void allocation_failure_warning(int count)
+{
+    fprintf(stderr, "Critical: failed to allocate memory for %d transformation matrices!\n", count);
 }
 
 /**
@@ -119,15 +127,15 @@ mypaint_tile_request_init(MyPaintTileRequest *data, int level,
 
 /* Both calls are synchronous. The Rust caller retains ownership of context. */
 MYPAINT_INTERNAL
-void mypaint_tiled_pick_rows(int top, int bottom, gboolean parallel,
-                             void (*sample_row)(const void *, int), const void *context)
+void mypaint_tiled_foreach(int first, int last, gboolean parallel,
+                          void (*visit)(const void *, int), const void *context)
 {
 #ifndef _OPENMP
     (void)parallel;
 #endif
     #pragma omp parallel for schedule(static) if(parallel)
-    for (int y = top; y <= bottom; ++y)
-        sample_row(context, y);
+    for (int index = first; index <= last; ++index)
+        visit(context, index);
 }
 
 MYPAINT_INTERNAL

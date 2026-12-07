@@ -106,8 +106,8 @@ libmypaint_@LIBMYPAINT_API_PLATFORM_VERSION@_la_LDFLAGS += \
     -Wl,--exclude-symbols,mypaint_fixed_tile_request_end \
     -Wl,--exclude-symbols,mypaint_tiled_surface_layout \
     -Wl,--exclude-symbols,mypaint_tiled_warn_symmetry \
-    -Wl,--exclude-symbols,mypaint_tiled_write_roi \
-    -Wl,--exclude-symbols,mypaint_tiled_pick_rows \
+    -Wl,--exclude-symbols,mypaint_tiled_init_storage \
+    -Wl,--exclude-symbols,mypaint_tiled_foreach \
     -Wl,--exclude-symbols,mypaint_tiled_pick_accumulate
 endif
 
@@ -133,8 +133,6 @@ LIBMYPAINT_SOURCES = \
 	mypaint-brush.c					\
 	mypaint-brush-settings.c		\
 	mypaint-fixed-tiled-surface.c	\
-	mypaint-matrix.c	\
-	mypaint-symmetry.c	\
 	mypaint-rectangle.c				\
 	mypaint-surface.c				\
 	mypaint-tiled-surface.c			\
@@ -152,13 +150,13 @@ rust_sources = rust-toolchain.toml rust/Cargo.toml rust/Cargo.lock rust/src/lib.
 	rust/src/brush/stroke.rs \
 	rust/src/surface.rs rust/src/surface/blend.rs rust/src/surface/composite.rs rust/src/surface/dab_mask.rs rust/src/surface/fixed.rs \
 	rust/src/surface/pigment.rs rust/src/surface/pigment/fast_pow.rs \
-	rust/src/surface/queue.rs rust/src/surface/sampling.rs rust/src/surface/submission.rs rust/src/surface/symmetry.rs \
+	rust/src/surface/queue.rs rust/src/surface/sampling.rs rust/src/surface/submission.rs rust/src/surface/symmetry.rs rust/src/surface/transaction.rs \
 	rust/src/rng.rs rust/src/rng/knuth.rs rust/src/rng/xoshiro256_plus.rs \
 	rust/src/ffi.rs rust/src/ffi/allocator.rs rust/src/ffi/blend.rs rust/src/ffi/brush.rs rust/src/ffi/color.rs \
 	rust/src/ffi/composite.rs rust/src/ffi/dab.rs rust/src/ffi/dab_mask.rs \
 	rust/src/ffi/dynamics.rs rust/src/ffi/fixed_surface.rs rust/src/ffi/geometry.rs rust/src/ffi/mapping.rs \
-	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/queue.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs \
-	rust/src/ffi/tiled_sampling.rs rust/src/ffi/tiled_surface.rs
+	rust/src/ffi/pigment.rs rust/src/ffi/preset.rs rust/src/ffi/queue.rs rust/src/ffi/rng.rs rust/src/ffi/sampling.rs rust/src/ffi/smudge.rs rust/src/ffi/stroke.rs rust/src/ffi/symmetry.rs \
+	rust/src/ffi/tiled_sampling.rs rust/src/ffi/tiled_surface.rs rust/src/ffi/tiled_transaction.rs
 
 dist_pkgdata_DATA = COPYING
 rustlicensedir = $(pkgdatadir)/rust-licenses

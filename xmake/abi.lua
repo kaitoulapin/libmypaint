@@ -15,8 +15,8 @@ rule("mypaint.abi")
                     "-Wl,--exclude-symbols,mypaint_fixed_tile_request_end",
                     "-Wl,--exclude-symbols,mypaint_tiled_surface_layout",
                     "-Wl,--exclude-symbols,mypaint_tiled_warn_symmetry",
-                    "-Wl,--exclude-symbols,mypaint_tiled_write_roi",
-                    "-Wl,--exclude-symbols,mypaint_tiled_pick_rows",
+                    "-Wl,--exclude-symbols,mypaint_tiled_init_storage",
+                    "-Wl,--exclude-symbols,mypaint_tiled_foreach",
                     "-Wl,--exclude-symbols,mypaint_tiled_pick_accumulate")
             end
         end

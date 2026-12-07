@@ -53,14 +53,39 @@ struct MyPaintTiledSurface {
     int tile_size;
 };
 
+/**
+ * mypaint_tiled_surface_init: (skip)
+ *
+ * Initialize the surface, passing in implementations of the tile backend.
+ * Note: Only intended to be called from subclasses of #MyPaintTiledSurface
+ **/
 void
 mypaint_tiled_surface_init(MyPaintTiledSurface *self,
                            MyPaintTileRequestStartFunction tile_request_start,
                            MyPaintTileRequestEndFunction tile_request_end);
 
+/**
+ * mypaint_tiled_surface_destroy: (skip)
+ *
+ * Deallocate resources set up by mypaint_tiled_surface_init()
+ * Does not free the #MyPaintTiledSurface itself.
+ * Note: Only intended to be called from subclasses of #MyPaintTiledSurface
+ */
 void
 mypaint_tiled_surface_destroy(MyPaintTiledSurface *self);
 
+/**
+ * mypaint_tiled_surface_set_symmetry_state:
+ * @active: TRUE to enable, FALSE to disable.
+ * @center_x: X axis to mirror events across.
+ * @center_y: Y axis to mirror events across.
+ * @symmetry_angle: Angle to rotate the symmetry lines
+ * @symmetry_type: Symmetry type to activate.
+ * @rot_symmetry_lines: Number of rotational symmetry lines.
+ *
+ * Enable/Disable symmetric brush painting across an X axis.
+ *
+ */
 void
 mypaint_tiled_surface_set_symmetry_state(MyPaintTiledSurface *self, gboolean active,
                                          float center_x, float center_y,
@@ -73,7 +98,23 @@ mypaint_tiled_surface_get_alpha (MyPaintTiledSurface *self, float x, float y, fl
 void mypaint_tiled_surface_tile_request_start(MyPaintTiledSurface *self, MyPaintTileRequest *request);
 void mypaint_tiled_surface_tile_request_end(MyPaintTiledSurface *self, MyPaintTileRequest *request);
 
+/**
+ * mypaint_tiled_surface_begin_atomic: (skip)
+ *
+ * Implementation of #MyPaintSurface::being_atomic vfunc
+ * Note: Only intended to be used from #MyPaintTiledSurface subclasses, which should chain up to this
+ * if implementing their own #MyPaintSurface::begin_atomic vfunc.
+ * Application code should only use mypaint_surface_being_atomic()
+ */
 void mypaint_tiled_surface_begin_atomic(MyPaintTiledSurface *self);
+/**
+ * mypaint_tiled_surface_end_atomic: (skip)
+ *
+ * Implementation of #MyPaintSurface::end_atomic vfunc
+ * Note: Only intended to be used from #MyPaintTiledSurface subclasses, which should chain up to this
+ * if implementing their own #MyPaintSurface::end_atomic vfunc.
+ * Application code should only use mypaint_surface_end_atomic().
+ */
 void mypaint_tiled_surface_end_atomic(MyPaintTiledSurface *self, MyPaintRectangles *roi);
 
 G_END_DECLS

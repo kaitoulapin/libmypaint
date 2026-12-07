@@ -3,42 +3,21 @@
 
 //! Borrow the C surface's queue and scratch arrays for each submission.
 
-use super::queue::OperationQueue;
-use crate::surface::{
-    submission::{self, DabInput, OperationDataDrawDab, Rectangle},
-    symmetry::{Kind, Symmetry, Transform},
-};
+use super::{queue::OperationQueue, symmetry::SymmetryData};
+use crate::surface::submission::{self, DabInput, OperationDataDrawDab, Rectangle};
 use core::{
     ffi::{c_int, c_void},
     ptr, slice,
 };
 
-/// The `MyPaintSymmetryState` layout uses a float for the line count.
-#[repr(C)]
-struct SymmetryState {
-    kind: c_int,
-    center: [f32; 2],
-    angle: f32,
-    lines: f32,
-}
-
-#[repr(C)]
-pub struct SymmetryData {
-    current: SymmetryState,
-    pending: SymmetryState,
-    pending_changes: c_int,
-    active: c_int,
-    matrix_capacity: c_int,
-    matrices: *const Transform,
-}
-
 #[repr(C)]
 pub(super) struct SurfaceLayout {
-    symmetry: usize,
+    pub(super) symmetry: usize,
     pub(super) queue: usize,
-    box_count: usize,
-    dirty_count: usize,
-    boxes: usize,
+    pub(super) box_count: usize,
+    pub(super) dirty_count: usize,
+    pub(super) boxes: usize,
+    pub(super) default_boxes: usize,
     pub(super) threadsafe_tile_requests: usize,
     pub(super) request_start: usize,
     pub(super) request_end: usize,
@@ -48,6 +27,7 @@ pub(super) struct SurfaceLayout {
     pub(super) tile_size: c_int,
     pub(super) rand_max: c_int,
     pub(super) openmp: c_int,
+    pub(super) default_box_count: c_int,
 }
 
 unsafe extern "C" {
@@ -194,24 +174,12 @@ unsafe fn submit_symmetry(
     dab: OperationDataDrawDab,
     tile_size: i32,
 ) -> c_int {
-    let kind = match data.current.kind {
-        0 => Kind::Vertical,
-        1 => Kind::Horizontal,
-        2 => Kind::BothAxes,
-        3 => Kind::Rotation,
-        4 => Kind::Snowflake,
-        kind => {
-            unsafe { mypaint_tiled_warn_symmetry(kind) };
-            return 1;
-        }
+    let Some(symmetry) = data.current.symmetry() else {
+        unsafe { mypaint_tiled_warn_symmetry(data.current.kind) };
+        return 1;
     };
-    let symmetry = Symmetry {
-        kind,
-        angle: data.current.angle,
-        lines: data.current.lines,
-    };
-    // Only the matrices used by the current mode were initialized by C.
-    let required = symmetry.matrix_count();
+    // Only the matrices used by the current mode were initialized.
+    let required = symmetry.matrix_requirement().max(0) as usize;
     if required == 0 || required > data.matrix_capacity as usize {
         return 1;
     }
@@ -235,8 +203,7 @@ unsafe fn submit_symmetry(
 /// # Safety
 /// Positive counts require disjoint arrays of the stated lengths. The source
 /// is initialized; destination slots are initialized before they are read.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_tiled_write_roi(
+pub(super) unsafe fn write_roi(
     dirty: *const Rectangle,
     num_dirty: c_int,
     output: *mut Rectangle,
