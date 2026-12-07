@@ -46,10 +46,6 @@ OperationDataDrawDab *operation_queue_peek_last(OperationQueue *self, TileIndex 
 #endif
 
 MYPAINT_QUEUE_INTERNAL
-void mypaint_queue_dab(OperationQueue *queue, const OperationDataDrawDab *dab,
-                       int left, int top, int right, int bottom);
-
-MYPAINT_QUEUE_INTERNAL
 int mypaint_queue_pop_dab(const OperationQueue *queue, TileIndex tile, OperationDataDrawDab *out);
 
 MYPAINT_QUEUE_INTERNAL

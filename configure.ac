@@ -218,7 +218,8 @@ rust_object=`find conftest-rust -type f -name 'libmypaint_rust-*.o'`
 AS_IF([test -f "$rust_object"], [], [AC_MSG_FAILURE([expected one libmypaint-rust object from Cargo])])
 save_LIBS=$LIBS
 LIBS="$rust_object $LIBS"
-AC_LINK_IFELSE([AC_LANG_PROGRAM([[extern void *rng_double_new(long);
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include "$srcdir/tiled-surface-abi.c"
+                                  extern void *rng_double_new(long);
                                   extern void rng_double_free(void *);]],
                                 [[rng_double_free(rng_double_new(0));]])],
   [AC_MSG_RESULT([yes])],

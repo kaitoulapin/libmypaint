@@ -7,8 +7,9 @@
 //! Workers may consume different tiles concurrently. The map and its pages
 //! stay fixed during that phase, and each worker borrows only its tile's cell.
 
-use super::composite::{OperationDataDrawDab, composite_queued_dab};
+use super::composite::composite_queued_dab;
 use crate::surface::queue::{OperationQueues, TileIndex, TileQueue};
+use crate::surface::submission::OperationDataDrawDab;
 use alloc::{alloc::handle_alloc_error, boxed::Box, collections::VecDeque};
 use core::{
     alloc::Layout,
@@ -90,6 +91,26 @@ impl AsMut<TileQueue<PendingDab>> for TileSlot {
 }
 
 pub struct OperationQueue(OperationQueues<TileSlot>);
+
+impl OperationQueue {
+    #[inline]
+    pub(super) fn push_dab(&mut self, dab: Dab, [min, max]: [TileIndex; 2]) {
+        if min == max {
+            self.0.push(min, PendingDab::Inline(dab));
+            return;
+        }
+        self.push_dab_area(dab, min, max);
+    }
+
+    #[inline(never)]
+    fn push_dab_area(&mut self, dab: Dab, min: TileIndex, max: TileIndex) {
+        for y in min.y..=max.y {
+            for x in min.x..=max.x {
+                self.0.push(TileIndex { x, y }, PendingDab::Inline(dab));
+            }
+        }
+    }
+}
 
 /// # Safety
 /// The map must stay live and read-only during the call, and this worker must
@@ -209,27 +230,6 @@ pub unsafe extern "C" fn operation_queue_peek_last(
         })
     }
     .unwrap_or(ptr::null_mut())
-}
-
-/// # Safety
-/// The map must be exclusively borrowed and `dab` must point to an initialized
-/// operation disjoint from the queue.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mypaint_queue_dab(
-    queue: *mut OperationQueue,
-    dab: *const Dab,
-    left: c_int,
-    top: c_int,
-    right: c_int,
-    bottom: c_int,
-) {
-    let queues = &mut unsafe { &mut *queue }.0;
-    let dab = unsafe { *dab };
-    for y in top..=bottom {
-        for x in left..=right {
-            queues.push(TileIndex { x, y }, PendingDab::Inline(dab));
-        }
-    }
 }
 
 /// # Safety

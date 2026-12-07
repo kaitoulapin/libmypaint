@@ -20,6 +20,7 @@ mod rng;
 mod sampling;
 mod smudge;
 mod stroke;
+mod tiled_surface;
 
 #[cfg(not(test))]
 unsafe extern "C" {

@@ -9,3 +9,5 @@ pub(crate) mod dab_mask;
 pub(crate) mod pigment;
 pub(crate) mod queue;
 pub(crate) mod sampling;
+pub(crate) mod submission;
+pub(crate) mod symmetry;

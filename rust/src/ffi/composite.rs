@@ -4,6 +4,7 @@
 use super::{blend::draw_dab_pixels_BlendMode_Color, dab_mask::mypaint_render_dab_mask};
 use crate::surface::composite::{DabBlend, misses_tile};
 use crate::surface::queue::TileIndex;
+use crate::surface::submission::OperationDataDrawDab;
 use core::{f64::consts::PI, ffi::c_int, num::NonZeroU16, slice};
 #[cfg(not(target_os = "linux"))]
 use {super::geometry::Libm, crate::brush::geometry::Math};
@@ -29,28 +30,6 @@ fn dab_axis(angle: f32) -> [f32; 2] {
     #[cfg(not(target_os = "linux"))]
     let (sin, cos) = Libm::sin_cos(radians);
     [cos as f32, sin as f32]
-}
-
-/// Layout of `OperationDataDrawDab` in `operationqueue.h`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct OperationDataDrawDab {
-    x: f32,
-    y: f32,
-    radius: f32,
-    color: [u16; 3],
-    alpha: f32,
-    opacity: f32,
-    hardness: f32,
-    softness: f32,
-    aspect_ratio: f32,
-    angle: f32,
-    normal: f32,
-    lock_alpha: f32,
-    colorize: f32,
-    posterize: f32,
-    posterize_levels: f32,
-    paint: f32,
 }
 
 /// # Safety
